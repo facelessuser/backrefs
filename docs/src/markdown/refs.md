@@ -162,6 +162,14 @@ properties by using the `^` character (`\p{^property=value}`) or by using a capi
 Unicode properties may only have one property specified between the curly braces.  If you want to use multiple
 properties to capture a singe character, create a character class: `[\p{UnicodeProperty}\p{OtherUnicodeProperty}]`.
 
+Unicode properties and [POSIX character classes](#posix-character-classes) cannot start or end a range in a character
+class. On Python 3.16+, a range with a property at either end (`[a-\p{L}]` or `[\p{L}-z]`) is an error, just like Re
+does for its own Unicode properties and for escapes like `\w`. On older versions, the `-` is treated as a literal instead.
+
+On Python 3.16+, which adds set operations to character classes (`[A--B]`, `[A&&B]`, and `[A||B]`), Unicode properties
+and POSIX character classes are members of the operand they appear in: `[\p{L}--\p{Lu}]`, `[[:alpha:]&&[:upper:]]`, or
+`[a-z--[\p{Lu}[:digit:]]]`.
+
 When specifying a property, the property and value matching is case insensitive and characters like `[ -_]` will be
 stripped out.  So the following are all equivalent: `\p{Uppercase_Letter}`, `\p{Uppercase-letter}`,
 `\p{UPPERCASELETTER}`, `\p{upper case letter}`.

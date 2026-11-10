@@ -11,7 +11,7 @@ import copyreg as _copyreg
 from . import util as _util
 from .util import PatternError
 from . import uniprops as _uniprops
-from typing import Generic, AnyStr, Match, Any, Pattern, cast
+from typing import Generic, AnyStr, Match, Any, Pattern, NamedTuple, cast
 
 __all__ = ("ReplaceTemplate", "PatternError")
 
@@ -64,6 +64,20 @@ _BACK_SLASH_TRANSLATION = {
 _FMT_CONV_TYPE = ('a', 'r', 's')
 
 
+class _SetItem(NamedTuple):
+    """A member of a Python 3.16+ character set."""
+
+    # The converted text.
+    text: str
+    # Whether the member is a POSIX class or Unicode property.
+    is_prop: bool
+    # The original text and its position.
+    raw: str
+    pos: int
+    # The code point of a named character beyond the byte range of a byte string.
+    value: int | None = None
+
+
 class _SearchParser(Generic[AnyStr]):
     """Search Template."""
 
@@ -78,6 +92,7 @@ class _SearchParser(Generic[AnyStr]):
     unicode: bool
     named_unicode: tuple[str, int]
     negated_members: list[str]
+    text: str
     ascii: bool  # noqa: A003
     is_bytes: bool
     search: AnyStr
@@ -597,6 +612,178 @@ class _SearchParser(Generic[AnyStr]):
             conditions.insert(0, f'(?![{members}])')
         return ''.join(conditions) + f'[{self.negated_members[-1]}]'
 
+    # Python 3.16+ character sets.
+    #
+    # Python 3.16 adds set operations to character sets (`[A--B]`, `[A&&B]`, and `[A||B]`), applied left to
+    # right with no precedence. A nested set (`[...]`) is only recognized as a whole operand directly after an
+    # operator. These parsers follow the structure of Python's own `re` parser so that POSIX and Unicode classes
+    # are expanded inline as members of the operand they appear in, just as `re` treats its own `\p{...}`.
+
+    # A set operation that matches nothing. Used for an operand whose members all expand to nothing.
+    # The first operand can't be a nested set, but `\x00--\x00` evaluates to the empty set, and as operators
+    # are applied from left to right, the rest of the operation is unaffected.
+    _empty_operand = r'\x00--\x00'
+
+    @staticmethod
+    def peek(i: _util.StringIter) -> str | None:
+        """Get the next character without consuming it."""
+
+        try:
+            c = next(i)
+        except StopIteration:
+            return None
+        i.rewind(1)
+        return c
+
+    def char_groups_set_ops(self, t: str, i: _util.StringIter) -> list[str]:
+        """Handle character sets for Python 3.16+, which supports set operations."""
+
+        start = i.index - 1
+        try:
+            text = self.parse_set(i)
+        except StopIteration as e:
+            raise PatternError(f"Missing ']', unterminated character set at position {start}") from e
+
+        # A set with no operations whose members all expand to nothing,
+        # in the same form we use for older Python versions.
+        if text == f'[{self._empty_operand}]':
+            text = '(?!)'
+        elif text == f'[^{self._empty_operand}]':
+            text = f'[{_uniprops.ASCII_RANGE if self.is_bytes else _uniprops.UNICODE_RANGE}]'
+        return [text]
+
+    def parse_set(self, i: _util.StringIter) -> str:
+        """Parse a character set, starting after its opening `[`, through its closing `]`."""
+
+        negate = self.peek(i) == '^'
+        if negate:
+            next(i)
+        parts = ['[^' if negate else '[']
+        first = True
+        while True:
+            text, op = self.parse_set_operand(i, first)
+            if not text:
+                # Every member of the operand is a property that matches nothing.
+                text = self._empty_operand if first else f'[{self._empty_operand}]'
+            parts.append(text)
+            if op is None:
+                parts.append(']')
+                return ''.join(parts)
+            parts.append(op)
+            first = False
+
+    def parse_set_operand(self, i: _util.StringIter, first: bool) -> tuple[str, str | None]:
+        """
+        Parse a set operand, up to and including the operator or `]` that ends it.
+
+        Return the operand and the operator that ended it, or `None` if the set ended.
+        """
+
+        parts = []  # type: list[str]
+        has_member = False
+        pending = None  # type: _SetItem | None
+
+        if not first and self.peek(i) == '[':
+            # A nested set is only allowed as an entire operand after an operator.
+            index = i.index
+            next(i)
+            pending = self.get_posix_set_item(i, index)
+            if pending is None:
+                nested = self.parse_set(i)
+                c = next(i)
+                if c == ']':
+                    return nested, None
+                if c in ('-', '&', '|') and self.peek(i) == c:
+                    next(i)
+                    return nested, c * 2
+                raise PatternError(f'Unsupported nested set operand at position {i.index - 1}')
+
+        while True:
+            if pending is not None:
+                item, pending = pending, None
+            else:
+                index = i.index
+                c = next(i)
+                if has_member:
+                    # `]` and operators are only recognized after at least one member.
+                    if c == ']':
+                        return ''.join(parts), None
+                    if c in ('-', '&', '|') and self.peek(i) == c:
+                        next(i)
+                        return ''.join(parts), c * 2
+                item = self.get_set_item(i, c, index)
+
+            text = item.text
+            if has_member and not any(parts) and text in ('^', '['):
+                # The preceding members all expanded to nothing, so ensure this isn't treated
+                # as a negation or as the start of a nested set.
+                text = _re.escape(text)
+            has_member = True
+
+            if self.peek(i) != '-':
+                parts.append(text)
+                continue
+
+            # Potential range
+            next(i)
+            index2 = i.index
+            that = next(i)
+            if that == ']':
+                # A trailing `-` is a literal.
+                parts.extend((text, '-'))
+                return ''.join(parts), None
+            if that == '-':
+                # `X--` is a difference, not a range.
+                parts.append(text)
+                return ''.join(parts), '--'
+            end = self.get_set_item(i, that, index2)
+            if item.is_prop or end.is_prop:
+                raise PatternError(f'bad character range {item.raw}-{end.raw} at position {item.pos}')
+            if item.value is None and end.value is None:
+                parts.append(f'{text}-{end.text}')
+            else:
+                end_text = self.get_named_byte_range(item.raw, end.raw, item.value, end.value, item.pos)
+                if end_text is not None:
+                    parts.append(f'{text}-{end_text}')
+
+    def get_posix_set_item(self, i: _util.StringIter, index: int) -> _SetItem | None:
+        """Get a POSIX class after an opening `[` within a character set, or `None` if it isn't one."""
+
+        start = i.index
+        try:
+            prop = self.get_unicode_property(i, True)
+        except PatternError:
+            i.rewind(i.index - start)
+            return None
+        text = self.unicode_props(prop[0], prop[1], in_group=True)[0]
+        return _SetItem(text, True, self.text[index:i.index], index)
+
+    def get_set_item(self, i: _util.StringIter, c: str, index: int) -> _SetItem:
+        """Get a single member of a character set: a character, an escape, a POSIX class, or a Unicode property."""
+
+        if c == '[':
+            item = self.get_posix_set_item(i, index)
+            if item is not None:
+                return item
+        elif c == '\\':
+            e = next(i)
+            if e in ('p', 'P'):
+                prop = self.get_unicode_property(i)
+                text = self.unicode_props(prop[0], prop[1], in_group=True, negate=e == 'P')[0]
+                return _SetItem(text, True, self.text[index:i.index], index)
+            if e == 'N':
+                name = self.get_named_unicode(i)
+                text = self.unicode_name(name, True)[0]
+                value = ord(_util.unicode_char(name))
+                return _SetItem(
+                    text, False, self.text[index:i.index], index, value if self.is_bytes and value > 0xFF else None
+                )
+
+            # Consume the entire escape so that it is treated as a single member.
+            raw = f'\\{e}{self.get_escape_digits(i, e)}'
+            return _SetItem(raw, False, raw, index)
+        return _SetItem(c, False, c, index)
+
     def normal(self, t: str, i: _util.StringIter) -> list[str]:
         """Handle normal chars."""
 
@@ -613,7 +800,10 @@ class _SearchParser(Generic[AnyStr]):
         elif self.verbose and t == "#":
             current.extend(self.verbose_comment(t, i))
         elif t == "[":
-            current.extend(self.char_groups(t, i))
+            if _util.PY316:
+                current.extend(self.char_groups_set_ops(t, i))
+            else:
+                current.extend(self.char_groups(t, i))
         else:
             current.append(t)
         return current
@@ -752,7 +942,8 @@ class _SearchParser(Generic[AnyStr]):
             self.unicode = True
 
         new_pattern = []
-        i = _util.StringIter(self.process_quotes(search))
+        self.text = self.process_quotes(search)
+        i = _util.StringIter(self.text)
 
         new_pattern = self.main_group(i)
         return "".join(new_pattern)

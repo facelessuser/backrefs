@@ -12,6 +12,7 @@ from backrefs import _bre_parse
 import copy
 
 PY313_PLUS = (3, 13) <= sys.version_info
+PY316_PLUS = (3, 16) <= sys.version_info
 
 
 class TestSearchTemplate(unittest.TestCase):
@@ -46,6 +47,7 @@ class TestSearchTemplate(unittest.TestCase):
         )
         self.assertEqual(bool(bre.fullmatch(r'\p{VertSpace}+', '\n\v\f\r\x85\u2028\u2029')), True)
 
+    @unittest.skipIf(PY316_PLUS, "Python 3.16+ treats a range next to a property as an error")
     def test_posix_unicode_and_range(self):
         """POSIX and Unicode classes should not be part of a range."""
 
@@ -83,6 +85,7 @@ class TestSearchTemplate(unittest.TestCase):
         self.assertTrue(bre.match(r'[\p{HorizSpace}-Z]', '\x20') is not None)
         self.assertTrue(bre.match(r'[\p{HorizSpace}-Z]', '-') is not None)
 
+    @unittest.skipIf(PY316_PLUS, "Python 3.16+ treats a range next to a property as an error")
     def test_posix_followed_by_hyphen(self):
         """A `-` after a POSIX class whose expansion ends in a single character should not form a range."""
 
@@ -1098,6 +1101,138 @@ class TestSearchTemplate(unittest.TestCase):
         """Test new emoji properties."""
 
         self.assertEqual(len(bre.findall(r'\p{emoji}', '\U0001F600 test \U0001F600')), 2)
+
+
+@unittest.skipUnless(PY316_PLUS, "Python 3.16+ required for set operations")
+class TestSetOperations(unittest.TestCase):
+    """Test POSIX and Unicode classes within Python 3.16+ character sets that support set operations."""
+
+    LOWER = frozenset('abcdefghijklmnopqrstuvwxyz')
+    UPPER = frozenset('ABCDEFGHIJKLMNOPQRSTUVWXYZ')
+    DIGIT = frozenset('0123456789')
+
+    @staticmethod
+    def matches(pattern, chars=None):
+        """Get the characters (or bytes) that the pattern matches."""
+
+        p = bre.compile(pattern)
+        if isinstance(pattern, bytes):
+            return frozenset(c for c in range(256) if p.fullmatch(bytes([c])))
+        if chars is None:
+            chars = [chr(c) for c in range(0x80)]
+        return frozenset(c for c in chars if p.fullmatch(c))
+
+    def test_matches_re(self):
+        """Properties that `re` supports with the same definitions should match the same characters."""
+
+        chars = [chr(c) for c in [*range(0x250), 0x391, 0x3B1, 0x660, 0x669, 0x2160, 0x4E00, 0xFF21, 0x1D400]]
+        patterns = [
+            r'[\p{Lu}--[A-C]]', r'[\p{Lu}--A-C]', r'[a-z--\p{lower}x]', r'[\p{L}--\p{lower}]',
+            r'[\p{L}&&\p{lower}]', r'[\p{Lu}||\p{Nd}]', r'[\p{Lu}--Z]', r'[a-z--[\p{lower}]]',
+            r'[^\p{L}--\p{Lu}]', r'[^\P{Lu}]', r'[\P{L}--[\x00-\x1f]]', r'[\p{Lu}-]', r'[-\p{Lu}]',
+            r'[a---\p{Lu}]', r'[a--\p{Lu}-]', r'[\x00-\x7f--[]\p{lower}]]', r'[\p{Lu}&&[^A-E]]',
+            r'[\p{L}--[\p{Lu}--[A-C]]]', r'[\x41-\x43--\p{Lu}]', r'[\u0391-\u03a9--\p{Lu}]',
+            r'[\101-\103--\p{Lu}]', r'[\N{GREEK CAPITAL LETTER ALPHA}--\p{Lu}]', r'[\p{Nd}&&\d]',
+            r'[\w--\p{L}]', r'[\p{Lu}&&&]', r'[\p{Lu}|||]', r'[&&\p{Lu}]', r'[]\p{Lu}]', r'[^]\p{Lu}]',
+            r'[\p{Lu}^]', r'[\p{gc=Lu}||\p{digit}]', r'[\p{upper}--\p{Lu}]', r'[\p{blank}||\p{cntrl}]',
+            r'[\p{L}--\p{lower}--\p{Lu}]', r'[\p{L}&&\p{lower}||\p{Nd}]'
+        ]
+        for pattern in patterns:
+            r = re.compile(pattern)
+            expected = frozenset(c for c in chars if r.fullmatch(c))
+            self.assertEqual(self.matches(pattern, chars), expected, pattern)
+
+    def test_range_with_property(self):
+        """A range cannot start or end with a POSIX or Unicode class, matching `re`."""
+
+        for pattern in (
+            r'[\p{Lu}-z]', r'[z-\p{Lu}]', r'[a-\P{Lu}]', r'[\p{Lu}-\p{Nd}]', r'[--\p{Lu}]',
+            r'[\p{Lu}--\p{Lu}-z]', r'[[:upper:]-z]', r'[z-[:upper:]]', r'[[:upper:]-[:digit:]]',
+            r'[\p{Lu}-[:digit:]]', rb'[\p{Lu}-z]', rb'[[:upper:]-z]'
+        ):
+            with pytest.raises(PatternError, match='bad character range'):
+                bre.compile(pattern)
+
+    def test_hyphen_next_to_property(self):
+        """A `-` next to a POSIX or Unicode class that does not form a range is a literal."""
+
+        for pattern in (r'[\p{Lu}-]', r'[-\p{Lu}]', r'[[:upper:]-]', r'[-[:upper:]]', r'[\-\p{Lu}]', r'[\Q-\E\p{Lu}]'):
+            self.assertEqual(self.matches(pattern), self.UPPER | {'-'}, pattern)
+
+    def test_posix_operations(self):
+        """POSIX classes are members of the operand they are in."""
+
+        self.assertEqual(self.matches(r'[a-z--[:lower:]]'), frozenset())
+        self.assertEqual(self.matches(r'[[:upper:]--[A-Y]]'), {'Z'})
+        self.assertEqual(self.matches(r'[[:upper:]--Z]'), self.UPPER - {'Z'})
+        self.assertEqual(self.matches(r'[[:alpha:]&&[:upper:]]'), self.UPPER)
+        self.assertEqual(self.matches(r'[[:upper:]||[:digit:]]'), self.UPPER | self.DIGIT)
+        self.assertEqual(self.matches(r'[a-z--[[:lower:]--[a-c]]]'), set('abc'))
+        self.assertEqual(self.matches(r'[a-z--[:^lower:]]'), self.LOWER)
+
+    def test_not_posix_nested_set(self):
+        """A nested set that looks like the start of a POSIX class but is not one is still a nested set."""
+
+        self.assertEqual(self.matches(r'[a-z--[:lower]]'), self.LOWER - set('elorw'))
+
+    def test_nested_set_with_trailing_member(self):
+        """A nested set must be the entire operand."""
+
+        with pytest.raises(PatternError, match='Unsupported nested set operand'):
+            bre.compile(r'[a-z--[b]\p{Lu}]')
+
+        with pytest.raises(PatternError, match='Unsupported nested set operand'):
+            bre.compile(r'[\p{L}--[a]-b]')
+
+    def test_unterminated(self):
+        """An unterminated set is an error, even after an operator, as `]` is a literal at the start of an operand."""
+
+        for pattern in (r'[a-z--\p{Lu}', r'[\p{L}--]', r'[[:space:]--]', r'[\p{Lu}&&[A-C]'):
+            with pytest.raises(PatternError, match='unterminated character set'):
+                bre.compile(pattern)
+
+    def test_bytes_empty_operands(self):
+        """Operands whose properties match nothing in a byte string still take part in the set operation."""
+
+        self.assertEqual(self.matches(rb'[\p{Han}--a]'), frozenset())
+        self.assertEqual(self.matches(rb'[a-c--\p{Han}]'), set(b'abc'))
+        self.assertEqual(self.matches(rb'[a-c&&\p{Han}]'), frozenset())
+        self.assertEqual(self.matches(rb'[\p{Han}||a]'), set(b'a'))
+        self.assertEqual(self.matches(rb'[\p{Han}&&a]'), frozenset())
+        self.assertEqual(self.matches(rb'[a-c--[\p{Han}]]'), set(b'abc'))
+        self.assertEqual(self.matches(rb'[a-c--[^\p{Han}]]'), frozenset())
+        self.assertEqual(self.matches(rb'[^\p{Han}--a]'), frozenset(range(256)))
+        self.assertEqual(self.matches(rb'[\p{Han}\p{Lu}--A]'), set(b'BCDEFGHIJKLMNOPQRSTUVWXYZ'))
+        self.assertEqual(self.matches(rb'[\N{CJK UNIFIED IDEOGRAPH-4E00}--a]'), frozenset())
+
+    def test_bytes_empty_set(self):
+        """A set that matches nothing keeps the same form as older Python versions."""
+
+        self.assertEqual(bre.compile_search(rb'[\p{Han}]').pattern, b'(?!)')
+        self.assertEqual(bre.compile_search(rb'[^\p{Han}]').pattern, b'[\x00-\xff]')
+
+    def test_bytes_empty_property_before_special(self):
+        """A `^` or `[` after properties that match nothing is a literal."""
+
+        self.assertEqual(self.matches(rb'[\p{Han}^a]'), set(b'^a'))
+        self.assertEqual(self.matches(rb'[\p{Han}[a]'), set(b'[a'))
+        self.assertEqual(self.matches(rb'[a--\p{Han}[b]'), set(b'a'))
+
+    def test_bytes_named_unicode_range(self):
+        """Ranges with named characters beyond the byte range work within set operations."""
+
+        big = rb'\N{CJK UNIFIED IDEOGRAPH-4E00}'
+        big2 = rb'\N{CJK UNIFIED IDEOGRAPH-4E01}'
+
+        self.assertEqual(self.matches(b'[x-' + big + b']'), frozenset(range(ord('x'), 256)))
+        self.assertEqual(self.matches(b'[x-' + big + b'--y]'), frozenset(range(ord('x'), 256)) - {ord('y')})
+        self.assertEqual(self.matches(b'[a-z&&x-' + big + b']'), set(b'xyz'))
+        self.assertEqual(self.matches(b'[a-c||[x-' + big + b']]'), set(b'abc') | frozenset(range(ord('x'), 256)))
+        self.assertEqual(self.matches(b'[' + big + b'-' + big2 + b'||a]'), set(b'a'))
+        self.assertEqual(self.matches(b'[a-c--' + big + b'-' + big2 + b']'), set(b'abc'))
+        for pattern in (b'[' + big + b'-x]', b'[' + big2 + b'-' + big + b']', b'[a--' + big2 + b'-' + big + b']'):
+            with pytest.raises(PatternError, match='bad character range'):
+                bre.compile(pattern)
 
 
 class TestReplaceTemplate(unittest.TestCase):

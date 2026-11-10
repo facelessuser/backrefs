@@ -9,6 +9,10 @@ icon: lucide/scroll-text
     Character Database does not define. `ASCII` was previously only available as an alias of the `Basic_Latin` block.
 -   **NEW**: `bre`: Allow an initial `Is` on General Category values (`\p{IsLu}` or `\p{gc=IsLu}`) and on property names
     (`\p{IsGC=Lu}` or `\p{IsAlphabetic=Yes}`), as Unicode allows, per UAX \#44.
+-   **NEW**: `bre`: Support Unicode properties and POSIX classes in Python 3.16+ character set operations
+    (`[A--B]`, `[A&&B]`, and `[A||B]`) and nested sets.
+-   **NEW**: `bre`: On Python 3.16+, a range in a character set that starts or ends with a Unicode property or POSIX
+    class (`[a-\p{L}]`) is an error, matching Re. Older versions still treat the `-` as a literal.
 -   **FIX**: `bre`: Fix the inverse of the `No_Block` block property (`\P{No_Block}`) not including the
     Supplementary Private Use Area blocks (`U+F0000` to `U+10FFFF`).
 -   **FIX**: `bre`: Fix negated Unicode properties and POSIX classes (`\P{Lu}`, `\p{^Lu}`, `[[:^upper:]]`) matching
