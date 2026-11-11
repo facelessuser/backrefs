@@ -639,6 +639,7 @@ class _SearchParser(Generic[AnyStr]):
         """Handle character sets for Python 3.16+, which supports set operations."""
 
         start = i.index - 1
+        self.negated_members = []
         try:
             text = self.parse_set(i)
         except StopIteration as e:
@@ -677,6 +678,48 @@ class _SearchParser(Generic[AnyStr]):
         Parse a set operand, up to and including the operator or `]` that ends it.
 
         Return the operand and the operator that ended it, or `None` if the set ended.
+        """
+
+        # Negated properties in this operand are added once the operand is complete.
+        outer = self.negated_members
+        self.negated_members = []
+        try:
+            text, op = self.parse_set_operand_members(i, first)
+            return self.set_operand_text(text, first), op
+        finally:
+            self.negated_members = outer
+
+    def set_operand_text(self, text: str, first: bool) -> str:
+        r"""
+        Get the text of a set operand, including its negated properties.
+
+        Under case-insensitive matching, a negated property must be a negated set of the property's characters
+        (`[^...]`), as a set of the characters outside the property would also match the other case of the
+        characters in it. The negated sets are combined with the operand's other members as a union: the first
+        operand `R\P{A}` becomes `R||[^A]`, and any other operand becomes a nested set, `[R||[^A]]`.
+        """
+
+        if not self.negated_members:
+            return text
+
+        negated = '||'.join(f'[^{m}]' for m in self.negated_members)
+        if not first and not text and len(self.negated_members) == 1:
+            # A nested set can be the entire operand.
+            return negated
+        if not text:
+            # The first operand can't be a nested set, so start with one that matches nothing.
+            text = self._empty_operand
+        elif not first and text.startswith('^'):
+            # A literal `^` at the start of a nested set would negate it.
+            text = '\\' + text
+        union = f'{text}||{negated}'
+        return union if first else f'[{union}]'
+
+    def parse_set_operand_members(self, i: _util.StringIter, first: bool) -> tuple[str, str | None]:
+        """
+        Parse the members of a set operand, up to and including the operator or `]` that ends it.
+
+        Return the members and the operator that ended it, or `None` if the set ended.
         """
 
         parts = []  # type: list[str]

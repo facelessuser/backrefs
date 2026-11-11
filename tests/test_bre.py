@@ -1234,6 +1234,30 @@ class TestSetOperations(unittest.TestCase):
             with pytest.raises(PatternError, match='bad character range'):
                 bre.compile(pattern)
 
+    def test_negated_properties_in_operations(self):
+        """Negated properties in set operations should not match the other case of characters in the property."""
+
+        cases = [
+            (r'[\P{Lu}--x]', re.IGNORECASE, 'Aa1x', ['1']),
+            (r'[a--\P{Lu}]', re.IGNORECASE, 'Aa1x', ['A', 'a']),
+            (r'[\d||\P{Lu}]', re.IGNORECASE, 'Aa1x', ['1']),
+            (r'[x\P{Lu}&&[a-z]]', re.IGNORECASE, 'Aa1x', ['x']),
+            (r'[^\P{Lu}--x]', re.IGNORECASE, 'Aa1x', ['A', 'a', 'x']),
+            (r'[a--[\P{Lu}x]]', re.IGNORECASE, 'Aa1x', ['A', 'a']),
+            (r'[a--[^\P{Lu}]]', re.IGNORECASE, 'Aa1x', []),
+            (r'[\P{Lu}--1&&\d]', re.IGNORECASE, 'Aa12x', ['2']),
+            (r'[\P{Lu}\P{Ll}--1]', re.IGNORECASE, 'Aa12', ['2']),
+            (r'[a--[\P{Lu}\P{Ll}]]', re.IGNORECASE, 'Aa', ['A', 'a']),
+            (r'[a--[:^upper:]]', re.IGNORECASE, 'Aa', ['A', 'a']),
+            # A `^` at the start of an operand is a literal, even when the operand becomes a nested set.
+            (r'[a--^\P{Lu}]', re.IGNORECASE, '^Aa', ['A', 'a']),
+            (r'[a--^\P{Lu}]', 0, '^Aa', []),
+            (r'[\P{Lu}--x]', 0, 'Aa1x', ['a', '1']),
+        ]
+        for pattern, flags, chars, expected in cases:
+            p = bre.compile(pattern, flags)
+            self.assertEqual([c for c in chars if p.fullmatch(c)], expected, pattern)
+
 
 class TestReplaceTemplate(unittest.TestCase):
     """Test replace template."""
