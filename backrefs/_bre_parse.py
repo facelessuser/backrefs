@@ -45,6 +45,17 @@ _COMPATIBILITY_PROPERTIES = frozenset(
     )
 )
 
+# General Category values that Python 3.16+ Re doesn't support yet. Re handles all other values natively,
+# when it gives the same result (see `_SearchParser.native_property`).
+_RE_UNSUPPORTED_GENERAL_CATEGORY = frozenset(
+    (
+        'll', 'lo', 'lc',
+        'm', 'mc', 'me', 'mn',
+        'p', 'pc', 'pd', 'pe', 'pf', 'pi', 'po', 'ps',
+        's', 'sc', 'sk', 'sm', 'so'
+    )
+)
+
 # Case upper or lower
 _UPPER = 1
 _LOWER = 2
@@ -90,6 +101,7 @@ class _SearchParser(Generic[AnyStr]):
 
     verbose: bool
     unicode: bool
+    ignorecase: bool
     named_unicode: tuple[str, int]
     negated_members: list[str]
     text: str
@@ -97,7 +109,13 @@ class _SearchParser(Generic[AnyStr]):
     is_bytes: bool
     search: AnyStr
 
-    def __init__(self, search: AnyStr, re_verbose: bool = False, re_unicode: bool | None = None) -> None:
+    def __init__(
+        self,
+        search: AnyStr,
+        re_verbose: bool = False,
+        re_unicode: bool | None = None,
+        re_ignorecase: bool = False
+    ) -> None:
         """Initialize."""
 
         if isinstance(search, bytes):
@@ -112,6 +130,7 @@ class _SearchParser(Generic[AnyStr]):
         self.search = search
         self.re_verbose = re_verbose
         self.re_unicode = re_unicode
+        self.re_ignorecase = re_ignorecase
 
     def process_quotes(self, text: str) -> str:
         """Process quotes."""
@@ -346,6 +365,10 @@ class _SearchParser(Generic[AnyStr]):
             self.verbose = False
         elif 'x' in enable and not self.verbose:
             self.verbose = True
+        if 'i' in disable:
+            self.ignorecase = False
+        elif 'i' in enable:
+            self.ignorecase = True
 
     def get_flags(self, i: _util.StringIter) -> tuple[str | None, bool]:
         """
@@ -403,6 +426,7 @@ class _SearchParser(Generic[AnyStr]):
 
         verbose = self.verbose
         unicode_flag = self.unicode
+        ignorecase = self.ignorecase
         pos = i.index - 1
 
         # (?flags:pattern) or (?flags)
@@ -430,6 +454,7 @@ class _SearchParser(Generic[AnyStr]):
         # Restore flags after group
         self.verbose = verbose
         self.unicode = unicode_flag
+        self.ignorecase = ignorecase
 
         current.append(t)
         return current
@@ -916,6 +941,24 @@ class _SearchParser(Generic[AnyStr]):
             raise PatternError(f'bad character range {start}-{end} at position {index}')
         return None if start_value is not None else '\\377'
 
+    def native_property(self, props: str, prop_value: str | None) -> str | None:
+        r"""
+        Get a property in the form Re accepts, if Re can handle it natively, otherwise `None`.
+
+        Python 3.16 adds some Unicode properties to Re. When Re supports a General Category value and gives the
+        same result as Backrefs, it is normalized to its short name (`\p{Uppercase_Letter}` becomes `\p{Lu}`)
+        and left to Re. That is only the case in a str pattern in Unicode mode without case-insensitive matching:
+        Re's properties ignore `IGNORECASE`, and except for `Nd`, the `ASCII` flag, while Backrefs' honor both.
+        """
+
+        if not _util.PY316 or self.is_bytes or not self.unicode or self.ignorecase:
+            return None
+        category = _uniprops.get_general_category_value(props, prop_value)
+        if category is None or category[0] in _RE_UNSUPPORTED_GENERAL_CATEGORY:
+            return None
+        name, negated = category
+        return f'\\{"P" if negated else "p"}{{{name[0].upper()}{name[1:]}}}'
+
     def unicode_props(
         self,
         props: str,
@@ -937,6 +980,10 @@ class _SearchParser(Generic[AnyStr]):
             props = '^' + props
         if not prop_value and prop_value is not None:
             prop_value = None
+
+        native = self.native_property(props, prop_value)
+        if native is not None:
+            return [native]
 
         if self.is_bytes:
             mode = _uniprops.MODE_ASCII
@@ -979,6 +1026,7 @@ class _SearchParser(Generic[AnyStr]):
         """Begin parsing."""
 
         self.verbose = bool(self.re_verbose)
+        self.ignorecase = bool(self.re_ignorecase)
         self.unicode = bool(self.re_unicode)
         self.ascii = self.re_unicode is not None and not self.re_unicode
         if not self.unicode and not self.ascii:

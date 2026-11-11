@@ -700,3 +700,31 @@ def get_unicode_property_parts(prop: str, value: str | None = None, mode: int = 
     if negate:
         prop = prop[1:]
     return get_unicode_property(prop, value, mode), negate
+
+
+def get_general_category_value(prop: str, value: str | None = None) -> tuple[str, bool] | None:
+    """
+    Get the short name of a General Category value and whether it is negated, or `None` if it isn't one.
+
+    The property and value must be normalized (lowercase, with `[ -_]` removed). For example, `uppercaseletter`
+    and `lu` give `('lu', False)`, `^l` gives `('l', True)`, and `gc` with the value `lu` gives `('lu', False)`.
+    An unqualified name is a General Category value if it is a valid one, as General Category is tried first
+    when retrieving an unqualified property.
+    """
+
+    from .unidata import generalcategory as prop_table
+
+    negate = prop.startswith('^')
+    name = prop[1:] if negate else prop
+    if value is not None:
+        if alias.unicode_alias['_'].get(name, name) != 'generalcategory':
+            return None
+        name = value
+
+    name = alias.unicode_alias['generalcategory'].get(name, name)
+    table = prop_table.unicode_properties
+    if len(name) == 1:
+        valid = name in table
+    else:
+        valid = len(name) == 2 and name[0] in table and name[1] in table[name[0]]
+    return (name, negate) if valid else None

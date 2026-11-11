@@ -1259,6 +1259,59 @@ class TestSetOperations(unittest.TestCase):
             self.assertEqual([c for c in chars if p.fullmatch(c)], expected, pattern)
 
 
+@unittest.skipUnless(PY316_PLUS, "Python 3.16+ required for native Unicode properties")
+class TestNativeProperties(unittest.TestCase):
+    """Test General Category values that Python 3.16+ Re handles natively."""
+
+    def test_normalized(self):
+        """Every form Backrefs accepts is normalized to the short name Re accepts."""
+
+        for pattern, expected in (
+            (r'\p{Uppercase_Letter}', r'\p{Lu}'),
+            (r'\p{Uppercase-letter}', r'\p{Lu}'),
+            (r'\p{UPPERCASELETTER}', r'\p{Lu}'),
+            (r'\p{upper case letter}', r'\p{Lu}'),
+            (r'\p{Lu}', r'\p{Lu}'),
+            (r'\pL', r'\p{L}'),
+            (r'\PL', r'\P{L}'),
+            (r'\p{^Lu}', r'\P{Lu}'),
+            (r'\P{^Lu}', r'\p{Lu}'),
+            (r'\p{gc=Lu}', r'\p{Lu}'),
+            (r'\p{General_Category:Uppercase_Letter}', r'\p{Lu}'),
+            (r'\p{^gc=L}', r'\P{L}'),
+            (r'\p{Letter}', r'\p{L}'),
+            (r'\p{digit}', r'\p{Nd}'),
+            (r'[[:Lu:]]', r'[\p{Lu}]'),
+            (r'[[:^Lu:]x]', r'[\P{Lu}x]'),
+            (r'[a\p{Lu}--[\P{Nd}]]', r'[a\p{Lu}--[\P{Nd}]]'),
+        ):
+            self.assertEqual(bre.compile_search(pattern).pattern, expected, pattern)
+
+        p = bre.compile(r'\p{Uppercase_Letter}')
+        self.assertTrue(p.fullmatch('A') is not None)
+        self.assertTrue(p.fullmatch('a') is None)
+
+    def test_not_native(self):
+        """Values Re doesn't support, other properties, and cases where Re would give a different result."""
+
+        # Re doesn't support these yet, or they aren't General Category values.
+        for pattern in (r'\p{Ll}', r'\p{Punctuation}', r'\p{LC}', r'\p{Latin}', r'\p{Alphabetic}', r'[[:alpha:]]'):
+            self.assertNotIn(r'\p', bre.compile_search(pattern).pattern, pattern)
+
+        # Re's properties ignore `IGNORECASE`, and the `ASCII` flag, and aren't supported in byte strings.
+        for pattern, flags in (
+            (r'\p{Lu}', re.IGNORECASE), (r'(?i)\p{Lu}', 0), (r'(?i:\p{Lu})', 0), (r'\p{Lu}', re.ASCII),
+            (r'(?a:\p{Lu})', 0)
+        ):
+            self.assertNotIn(r'\p', bre.compile_search(pattern, flags).pattern, pattern)
+        self.assertNotIn(rb'\p', bre.compile_search(rb'\p{Lu}').pattern)
+
+        # Only within the scope of the flag.
+        self.assertEqual(bre.compile_search(r'(?i:\p{Lu})\p{Lu}').pattern[-6:], r'\p{Lu}')
+        self.assertEqual(bre.compile_search(r'(?-i:\p{Lu})', re.IGNORECASE).pattern, r'(?-i:\p{Lu})')
+        self.assertEqual(bre.compile_search(r'(?u:\p{Lu})', re.ASCII).pattern, r'(?u:\p{Lu})')
+
+
 class TestReplaceTemplate(unittest.TestCase):
     """Test replace template."""
 

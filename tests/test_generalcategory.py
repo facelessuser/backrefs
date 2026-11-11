@@ -215,3 +215,28 @@ class TestGeneralCategory(unittest.TestCase):
         }
         for namespace, names in namespaces.items():
             self.assertEqual([n for n in names if n.lstrip('^').startswith('is')], [], namespace)
+
+    def test_general_category_value(self):
+        """Test getting the short name of a General Category value from any accepted form."""
+
+        for args, expected in (
+            (('lu',), ('lu', False)),
+            (('^lu',), ('lu', True)),
+            (('uppercaseletter',), ('lu', False)),
+            (('l',), ('l', False)),
+            (('letter',), ('l', False)),
+            (('gc', 'lu'), ('lu', False)),
+            (('generalcategory', 'uppercaseletter'), ('lu', False)),
+            (('^gc', 'l'), ('l', True)),
+            (('digit',), ('nd', False)),
+            (('casedletter',), ('lc', False)),
+        ):
+            self.assertEqual(uniprops.get_general_category_value(*args), expected, args)
+
+        # Not a General Category value
+        for args in (('alpha',), ('latin',), ('script', 'latin'), ('gc', 'xx'), ('xx',), ('^',), ('lul',)):
+            self.assertIsNone(uniprops.get_general_category_value(*args), args)
+
+        # Every General Category value and alias
+        for k, v in alias.unicode_alias['generalcategory'].items():
+            self.assertEqual(uniprops.get_general_category_value(k), (v, False), k)
