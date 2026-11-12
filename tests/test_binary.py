@@ -196,3 +196,40 @@ class TestBinary(unittest.TestCase):
                 self.assertEqual(uniprops.get_unicode_property(prop, value), positive, (prop, value))
             for prop, value in ((name, 'no'), ('^' + name, None), ('^' + name, 'yes'), ('^is' + name, None)):
                 self.assertEqual(uniprops.get_unicode_property(prop, value), negative, (prop, value))
+
+    def test_binary_property_value(self):
+        """Test getting the name of a binary property from any accepted form, resolved as properties are."""
+
+        for args, expected in (
+            (('alphabetic',), ('alphabetic', False)),
+            (('alpha',), ('alphabetic', False)),
+            (('^alpha',), ('alphabetic', True)),
+            (('isalpha',), ('alphabetic', False)),
+            (('^isalpha',), ('alphabetic', True)),
+            (('alpha', 'yes'), ('alphabetic', False)),
+            (('alpha', 'no'), ('alphabetic', True)),
+            (('^alpha', 'f'), ('alphabetic', False)),
+            (('isalpha', 't'), ('alphabetic', False)),
+            (('posixalpha',), ('alphabetic', False)),
+            (('posixword',), ('posixword', False)),
+            (('space',), ('whitespace', False)),
+            (('ascii',), ('ascii', False)),
+            (('ascii', 'no'), ('ascii', True)),
+        ):
+            self.assertEqual(uniprops.get_binary_property_value(*args), expected, args)
+
+        # Not a binary property: General Category, Script, and Block names are resolved first, as they are when
+        # getting a property, and invalid values or names aren't binary properties either.
+        for args in (
+            ('lu',), ('digit',), ('cntrl',), ('latin',), ('islatin',), ('basiclatin',), ('inbasiclatin',), ('islu',),
+            ('gc', 'lu'), ('alpha', 'maybe'), ('isisalpha',), ('xx',), ('isxx',)
+        ):
+            self.assertIsNone(uniprops.get_binary_property_value(*args), args)
+
+        # The same as `get_unicode_property`
+        for name in ('alpha', 'isalpha', '^alpha', 'posixalpha', 'space', 'word', 'any'):
+            result = uniprops.get_binary_property_value(name)
+            self.assertIsNotNone(result, name)
+            prop, negated = result
+            expected = uniprops.get_unicode_property(('^' if negated else '') + prop)
+            self.assertEqual(uniprops.get_unicode_property(name), expected, name)

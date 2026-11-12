@@ -1259,84 +1259,114 @@ class TestSetOperations(unittest.TestCase):
             self.assertEqual([c for c in chars if p.fullmatch(c)], expected, pattern)
 
 
+class TestNativeFlag(unittest.TestCase):
+    """Test the `NATIVE` flag, which has no effect before Python 3.16."""
+
+    def test_flag_not_passed_to_re(self):
+        """The `NATIVE` flag is only for Backrefs."""
+
+        self.assertEqual(bre.compile(r'\p{Lu}', bre.NATIVE).flags & bre.NATIVE, 0)
+        self.assertEqual(bre.compile_search(r'\p{Lu}', bre.NATIVE | re.I).flags & bre.NATIVE, 0)
+        self.assertTrue(bre.search(r'\p{Lu}', 'aB', bre.NATIVE) is not None)
+        self.assertTrue(bre.match(r'\p{Lu}', 'Ba', bre.NATIVE) is not None)
+        self.assertTrue(bre.fullmatch(r'\p{Lu}', 'B', bre.NATIVE) is not None)
+        self.assertEqual(bre.findall(r'\p{Lu}', 'aBcD', bre.NATIVE), ['B', 'D'])
+        self.assertEqual([m.group(0) for m in bre.finditer(r'\p{Lu}', 'aBcD', bre.NATIVE)], ['B', 'D'])
+        self.assertEqual(bre.split(r'\p{Nd}', 'a1b2c', flags=bre.NATIVE), ['a', 'b', 'c'])
+        self.assertEqual(bre.sub(r'\p{Lu}', '_', 'aBcD', flags=bre.NATIVE), 'a_c_')
+
+    @unittest.skipIf(PY316_PLUS, "Python 3.16+ handles properties natively with NATIVE")
+    def test_no_effect_before_316(self):
+        """Before Python 3.16, Re has no Unicode properties, so `NATIVE` changes nothing."""
+
+        for pattern in (r'\p{Lu}', r'\P{Alphabetic}', r'[[:alpha:]]'):
+            self.assertEqual(
+                bre.compile_search(pattern, bre.NATIVE).pattern,
+                bre.compile_search(pattern).pattern,
+                pattern
+            )
+
+
 @unittest.skipUnless(PY316_PLUS, "Python 3.16+ required for native Unicode properties")
 class TestNativeProperties(unittest.TestCase):
-    """Test General Category values that Python 3.16+ Re handles natively."""
+    r"""Test that Python 3.16+ Re handles all Unicode properties (`\p{...}`) with the `NATIVE` flag."""
 
-    def test_normalized(self):
-        """Every form Backrefs accepts is normalized to the short name Re accepts."""
+    def native(self, pattern, flags=0):
+        """Get the pattern Re receives with the `NATIVE` flag, without compiling it, as Re may reject it."""
+
+        return bre._apply_search_backrefs(pattern, flags | bre.NATIVE)
+
+    def test_not_without_flag(self):
+        """Without the `NATIVE` flag, Backrefs handles every property as before."""
+
+        for pattern in (r'\p{Lu}', r'\p{Any}', r'\p{Alphabetic}', r'\p{Latin}'):
+            self.assertNotIn(r'\p', bre.compile_search(pattern).pattern, pattern)
+
+    def test_syntax(self):
+        """Only the syntax Re doesn't accept is converted, and names Backrefs recognizes that Re spells differently."""
 
         for pattern, expected in (
+            # General Category
             (r'\p{Uppercase_Letter}', r'\p{Lu}'),
-            (r'\p{Uppercase-letter}', r'\p{Lu}'),
-            (r'\p{UPPERCASELETTER}', r'\p{Lu}'),
             (r'\p{upper case letter}', r'\p{Lu}'),
             (r'\p{Lu}', r'\p{Lu}'),
             (r'\pL', r'\p{L}'),
             (r'\PL', r'\P{L}'),
             (r'\p{^Lu}', r'\P{Lu}'),
             (r'\P{^Lu}', r'\p{Lu}'),
-            (r'\p{gc=Lu}', r'\p{Lu}'),
-            (r'\p{General_Category:Uppercase_Letter}', r'\p{Lu}'),
+            (r'\p{gc:Lu}', r'\p{Lu}'),
+            (r'\p{General_Category: Uppercase_Letter}', r'\p{Lu}'),
             (r'\p{^gc=L}', r'\P{L}'),
-            (r'\p{Letter}', r'\p{L}'),
+            (r'\p{IsLu}', r'\p{Lu}'),
             (r'\p{digit}', r'\p{Nd}'),
-            (r'[[:Lu:]]', r'[\p{Lu}]'),
-            (r'[[:^Lu:]x]', r'[\P{Lu}x]'),
+            (r'\p{Lowercase_Letter}', r'\p{Ll}'),
+            # Binary properties
+            (r'\p{Alpha}', r'\p{Alphabetic}'),
+            (r'\p{Alpha=No}', r'\P{Alphabetic}'),
+            (r'\p{IsAlpha=Yes}', r'\p{Alphabetic}'),
+            (r'\p{WSpace}', r'\p{White_Space}'),
+            (r'\p{ASCII=No}', r'\P{ASCII}'),
+            (r'\p{Any}', r'\p{Any}'),
+            # Names left as written
+            (r'\p{word}', r'\p{word}'),
+            (r'\p{Numeric}', r'\p{Numeric}'),
+            (r'\p{Printable}', r'\p{Printable}'),
+            (r'\p{Script:Latin}', r'\p{Script=Latin}'),
+            (r'\p{^Latin}', r'\P{Latin}'),
+            # In character sets
             (r'[a\p{Lu}--[\P{Nd}]]', r'[a\p{Lu}--[\P{Nd}]]'),
         ):
-            self.assertEqual(bre.compile_search(pattern).pattern, expected, pattern)
+            self.assertEqual(self.native(pattern), expected, pattern)
 
-        p = bre.compile(r'\p{Uppercase_Letter}')
-        self.assertTrue(p.fullmatch('A') is not None)
-        self.assertTrue(p.fullmatch('a') is None)
+        # A POSIX class in the same set is still expanded by Backrefs.
+        self.assertTrue(self.native(r'[[:upper:]x\p{Lu}]').endswith(r'x\p{Lu}]'))
+        self.assertNotIn('[:upper:]', self.native(r'[[:upper:]x\p{Lu}]'))
 
-    def test_native_binary(self):
-        """`Any`, `Assigned`, and `ASCII` are left to Re in every form, and so is anything with the same characters."""
+    def test_re_handles_properties(self):
+        """Re handles properties with its own rules, and reports any it doesn't support."""
 
-        for pattern, expected in (
-            (r'\p{Any}', r'\p{Any}'),
-            (r'\P{Any}', r'\P{Any}'),
-            (r'\p{Any=Yes}', r'\p{Any}'),
-            (r'\p{IsAny}', r'\p{Any}'),
-            (r'\p{Assigned}', r'\p{Assigned}'),
-            (r'\P{Assigned}', r'\P{Assigned}'),
-            (r'\p{ASCII}', r'\p{ASCII}'),
-            (r'\p{ASCII=No}', r'\P{ASCII}'),
-            (r'\P{ASCII=No}', r'\p{ASCII}'),
-            (r'\p{IsASCII}', r'\p{ASCII}'),
-            (r'\p{InASCII}', r'\p{ASCII}'),
-            (r'\p{Block=Basic_Latin}', r'\p{ASCII}'),
-            (r'[[:ascii:]]', r'[\p{ASCII}]'),
-            (r'[[:^assigned:]x]', r'[\P{Assigned}x]'),
-            (r'[a\P{ASCII}--\p{Assigned}]', r'[a\P{ASCII}--\p{Assigned}]'),
-        ):
-            self.assertEqual(bre.compile_search(pattern).pattern, expected, pattern)
+        self.assertTrue(bre.fullmatch(r'\p{Numeric}', chr(0x216B), bre.NATIVE) is not None)
+        self.assertTrue(bre.fullmatch(r'\p{Lu}', 'a', re.IGNORECASE | bre.NATIVE) is None)
+        self.assertTrue(bre.fullmatch(r'\p{L}', 'é', re.ASCII | bre.NATIVE) is not None)
 
-        # Not where Re would give a different result
-        for pattern, flags in ((r'\p{ASCII}', re.IGNORECASE), (r'\p{Assigned}', re.ASCII), (r'(?i:\p{Any})', 0)):
-            self.assertNotIn(r'\p', bre.compile_search(pattern, flags).pattern, pattern)
-        self.assertNotIn(rb'\p', bre.compile_search(rb'\p{Any}').pattern)
+        for pattern in (r'\p{Latin}', r'\p{InBasicLatin}', r'\p{Bogus}', r'\p1', rb'\p{L}', rb'[\p{L}]'):
+            with pytest.raises(re.error):
+                bre.compile(pattern, bre.NATIVE)
 
-    def test_not_native(self):
-        """Values Re doesn't support, other properties, and cases where Re would give a different result."""
+        # A range with a property is still an error.
+        with pytest.raises(PatternError, match='bad character range'):
+            bre.compile(r'[a-\p{Lu}]', bre.NATIVE)
 
-        # Re doesn't support these yet, or they aren't General Category values.
-        for pattern in (r'\p{Ll}', r'\p{Punctuation}', r'\p{LC}', r'\p{Latin}', r'\p{Alphabetic}', r'[[:alpha:]]'):
-            self.assertNotIn(r'\p', bre.compile_search(pattern).pattern, pattern)
+    def test_backrefs_syntax_unchanged(self):
+        r"""POSIX classes and `\X` are still handled by Backrefs, with its rules."""
 
-        # Re's properties ignore `IGNORECASE`, and the `ASCII` flag, and aren't supported in byte strings.
-        for pattern, flags in (
-            (r'\p{Lu}', re.IGNORECASE), (r'(?i)\p{Lu}', 0), (r'(?i:\p{Lu})', 0), (r'\p{Lu}', re.ASCII),
-            (r'(?a:\p{Lu})', 0)
-        ):
-            self.assertNotIn(r'\p', bre.compile_search(pattern, flags).pattern, pattern)
-        self.assertNotIn(rb'\p', bre.compile_search(rb'\p{Lu}').pattern)
-
-        # Only within the scope of the flag.
-        self.assertEqual(bre.compile_search(r'(?i:\p{Lu})\p{Lu}').pattern[-6:], r'\p{Lu}')
-        self.assertEqual(bre.compile_search(r'(?-i:\p{Lu})', re.IGNORECASE).pattern, r'(?-i:\p{Lu})')
-        self.assertEqual(bre.compile_search(r'(?u:\p{Lu})', re.ASCII).pattern, r'(?u:\p{Lu})')
+        self.assertTrue(bre.fullmatch(r'[[:upper:]]', 'a', re.IGNORECASE | bre.NATIVE) is not None)
+        self.assertTrue(bre.fullmatch(r'[[:alpha:]]', 'é', re.ASCII | bre.NATIVE) is None)
+        self.assertTrue(bre.fullmatch(rb'[[:alpha:]]', b'a', bre.NATIVE) is not None)
+        self.assertEqual(
+            bre.compile_search(r'\X', bre.NATIVE).pattern,
+            bre.compile_search(r'\X').pattern
+        )
 
 
 class TestReplaceTemplate(unittest.TestCase):

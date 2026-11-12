@@ -45,21 +45,30 @@ _COMPATIBILITY_PROPERTIES = frozenset(
     )
 )
 
-# General Category values that Python 3.16+ Re doesn't support yet. Re handles all other values natively,
-# when it gives the same result (see `_SearchParser.native_property`).
-_RE_UNSUPPORTED_GENERAL_CATEGORY = frozenset(
-    (
-        'll', 'lo', 'lc',
-        'm', 'mc', 'me', 'mn',
-        'p', 'pc', 'pd', 'pe', 'pf', 'pi', 'po', 'ps',
-        's', 'sc', 'sk', 'sm', 'so'
-    )
-)
-
-# Binary properties that Python 3.16+ Re supports with the same characters as Backrefs (see
-# `_SearchParser.native_property`).
-_RE_BINARY_PROPERTIES = ('Any', 'Assigned', 'ASCII')
-_re_binary_sets = {}  # type: dict[str, tuple[str, bool]]
+# Binary properties that Python 3.16+ Re supports but spells differently, from Backrefs' name to Re's (see
+# `_SearchParser.native_property_text`).
+_RE_BINARY_PROPERTIES = {
+    'alnum': 'alnum',
+    'alphabetic': 'Alphabetic',
+    'any': 'Any',
+    'ascii': 'ASCII',
+    'asciihexdigit': 'ASCII_Hex_Digit',
+    'assigned': 'Assigned',
+    'cased': 'Cased',
+    'caseignorable': 'Case_Ignorable',
+    'hexdigit': 'Hex_Digit',
+    'joincontrol': 'Join_Control',
+    'lowercase': 'Lowercase',
+    'noncharactercodepoint': 'Noncharacter_Code_Point',
+    'patternsyntax': 'Pattern_Syntax',
+    'patternwhitespace': 'Pattern_White_Space',
+    'regionalindicator': 'Regional_Indicator',
+    'uppercase': 'Uppercase',
+    'whitespace': 'White_Space',
+    'xdigit': 'xdigit',
+    'xidcontinue': 'XID_Continue',
+    'xidstart': 'XID_Start',
+}
 
 # Case upper or lower
 _UPPER = 1
@@ -106,7 +115,7 @@ class _SearchParser(Generic[AnyStr]):
 
     verbose: bool
     unicode: bool
-    ignorecase: bool
+    native: bool
     named_unicode: tuple[str, int]
     negated_members: list[str]
     text: str
@@ -119,7 +128,7 @@ class _SearchParser(Generic[AnyStr]):
         search: AnyStr,
         re_verbose: bool = False,
         re_unicode: bool | None = None,
-        re_ignorecase: bool = False
+        re_native: bool = False
     ) -> None:
         """Initialize."""
 
@@ -135,7 +144,7 @@ class _SearchParser(Generic[AnyStr]):
         self.search = search
         self.re_verbose = re_verbose
         self.re_unicode = re_unicode
-        self.re_ignorecase = re_ignorecase
+        self.re_native = re_native
 
     def process_quotes(self, text: str) -> str:
         """Process quotes."""
@@ -304,6 +313,8 @@ class _SearchParser(Generic[AnyStr]):
             no_mark = self.unicode_props("^m", None, in_group=False)[0]
             mark = self.unicode_props("m", None, in_group=False)[0]
             current.extend(self._grapheme_cluster.format(no_mark, mark, mark))
+        elif t in ('p', 'P') and self.native_properties():
+            current.append(self.get_native_property(i, t == 'P'))
         elif t == 'p':
             prop = self.get_unicode_property(i)
             current.extend(self.unicode_props(prop[0], prop[1], in_group=in_group))
@@ -370,10 +381,6 @@ class _SearchParser(Generic[AnyStr]):
             self.verbose = False
         elif 'x' in enable and not self.verbose:
             self.verbose = True
-        if 'i' in disable:
-            self.ignorecase = False
-        elif 'i' in enable:
-            self.ignorecase = True
 
     def get_flags(self, i: _util.StringIter) -> tuple[str | None, bool]:
         """
@@ -431,7 +438,6 @@ class _SearchParser(Generic[AnyStr]):
 
         verbose = self.verbose
         unicode_flag = self.unicode
-        ignorecase = self.ignorecase
         pos = i.index - 1
 
         # (?flags:pattern) or (?flags)
@@ -459,7 +465,6 @@ class _SearchParser(Generic[AnyStr]):
         # Restore flags after group
         self.verbose = verbose
         self.unicode = unicode_flag
-        self.ignorecase = ignorecase
 
         current.append(t)
         return current
@@ -841,8 +846,11 @@ class _SearchParser(Generic[AnyStr]):
         elif c == '\\':
             e = next(i)
             if e in ('p', 'P'):
-                prop = self.get_unicode_property(i)
-                text = self.unicode_props(prop[0], prop[1], in_group=True, negate=e == 'P')[0]
+                if self.native_properties():
+                    text = self.get_native_property(i, e == 'P')
+                else:
+                    prop = self.get_unicode_property(i)
+                    text = self.unicode_props(prop[0], prop[1], in_group=True, negate=e == 'P')[0]
                 return _SetItem(text, True, self.text[index:i.index], index)
             if e == 'N':
                 name = self.get_named_unicode(i)
@@ -946,55 +954,74 @@ class _SearchParser(Generic[AnyStr]):
             raise PatternError(f'bad character range {start}-{end} at position {index}')
         return None if start_value is not None else '\\377'
 
-    def native_allowed(self) -> bool:
-        """
-        Check if properties Re supports can be left to Re, as it gives the same result as Backrefs.
+    def native_properties(self) -> bool:
+        r"""
+        Check if Re handles all Unicode properties (`\p{...}`) natively.
 
-        That is the case in a str pattern in Unicode mode without case-insensitive matching on Python 3.16+: Re's
-        properties ignore `IGNORECASE`, and except for `Nd`, the `ASCII` flag, while Backrefs' honor both.
+        That is the case on Python 3.16+ with the `NATIVE` flag. POSIX classes (`[[:alpha:]]`) and other syntax
+        Backrefs adds are still handled by Backrefs.
         """
 
-        return _util.PY316 and not self.is_bytes and self.unicode and not self.ignorecase
+        return _util.PY316 and self.native
+
+    def get_native_property(self, i: _util.StringIter, negated: bool) -> str:
+        r"""Get the property after `\p` or `\P` in the syntax Re accepts (see `native_property_text`)."""
+
+        c = self.peek(i)
+        if c is not None and c in _ASCII_LETTERS:
+            # The short form, `\pL`
+            next(i)
+            return self.native_property_text(c, negated)
+        if c != '{':
+            # Not a property, which Re reports.
+            return '\\P' if negated else '\\p'
+
+        index = i.index
+        next(i)
+        name = []
+        try:
+            c = next(i)
+            while c != '}':
+                name.append(c)
+                c = next(i)
+        except StopIteration as e:
+            raise PatternError(f"Missing or unmatched '{{' at {index}!") from e
+        return self.native_property_text(''.join(name), negated)
 
     @staticmethod
-    def native_binary_property(text: str, negated: bool) -> str | None:
+    def native_property_text(name: str, negated: bool) -> str:
         r"""
-        Get a binary property Re supports from its characters, otherwise `None`.
+        Get a property in the syntax Re accepts, so that Re handles it natively.
 
-        `Any`, `Assigned`, and `ASCII` are matched by their characters, so every form Backrefs accepts for them
-        (`\p{ASCII=No}`, `\p{IsAny}`, `[[:^assigned:]]`), or anything else with the same characters, is left to Re.
+        Backrefs only converts the syntax Re doesn't accept: `\pL` becomes `\p{L}`, `\p{^Lu}` becomes `\P{Lu}`, and
+        `\p{gc:Lu}` becomes `\p{gc=Lu}`. Names Backrefs recognizes that Re spells differently are converted to Re's:
+        `\p{Uppercase_Letter}` becomes `\p{Lu}`, and `\p{Alpha=No}` becomes `\P{Alphabetic}`. Any other name is left
+        as written, and Re reports any property it doesn't support.
         """
 
-        if not _re_binary_sets:
-            for name in _RE_BINARY_PROPERTIES:
-                for inverse in (False, True):
-                    chars = _uniprops.get_unicode_property(('^' if inverse else '') + name.lower())
-                    if chars:
-                        _re_binary_sets[chars] = (name, inverse)
+        if name.startswith('^'):
+            negated = not negated
+            name = name[1:]
+        separators = [index for index in (name.find(':'), name.find('=')) if index != -1]
+        prop, value = (name[:min(separators)], name[min(separators) + 1:]) if separators else (name, None)
 
-        found = _re_binary_sets.get(text)
-        if found is None:
-            return None
-        name, inverse = found
-        return f'\\{"P" if negated != inverse else "p"}{{{name}}}'
+        def normalize(text: str) -> str:
+            """Normalize a name as Backrefs does."""
 
-    def native_property(self, props: str, prop_value: str | None) -> str | None:
-        r"""
-        Get a property in the form Re accepts, if Re can handle it natively, otherwise `None`.
+            return ''.join(c for c in text.lower() if c not in _PROPERTY_STRIP)
 
-        Python 3.16 adds some Unicode properties to Re. When Re supports a General Category value and gives the
-        same result as Backrefs, it is normalized to its short name (`\p{Uppercase_Letter}` becomes `\p{Lu}`)
-        and left to Re. That is only the case in a str pattern in Unicode mode without case-insensitive matching:
-        Re's properties ignore `IGNORECASE`, and except for `Nd`, the `ASCII` flag, while Backrefs' honor both.
-        """
-
-        if not self.native_allowed():
-            return None
-        category = _uniprops.get_general_category_value(props, prop_value)
-        if category is None or category[0] in _RE_UNSUPPORTED_GENERAL_CATEGORY:
-            return None
-        name, negated = category
-        return f'\\{"P" if negated else "p"}{{{name[0].upper()}{name[1:]}}}'
+        lookup = normalize(prop), (None if value is None else normalize(value))
+        category = _uniprops.get_general_category_value(*lookup)
+        binary = _uniprops.get_binary_property_value(*lookup) if category is None else None
+        if category is not None:
+            name = category[0][0].upper() + category[0][1:]
+            negated ^= category[1]
+        elif binary is not None and binary[0] in _RE_BINARY_PROPERTIES:
+            name = _RE_BINARY_PROPERTIES[binary[0]]
+            negated ^= binary[1]
+        elif value is not None:
+            name = f'{prop}={value}'
+        return f'\\{"P" if negated else "p"}{{{name}}}'
 
     def unicode_props(
         self,
@@ -1018,10 +1045,6 @@ class _SearchParser(Generic[AnyStr]):
         if not prop_value and prop_value is not None:
             prop_value = None
 
-        native = self.native_property(props, prop_value)
-        if native is not None:
-            return [native]
-
         if self.is_bytes:
             mode = _uniprops.MODE_ASCII
         elif not self.unicode:
@@ -1032,10 +1055,6 @@ class _SearchParser(Generic[AnyStr]):
         # Negated properties are expressed as a negated set of the property's characters, so that they work with
         # case-insensitive matching (see `negated_set_text`).
         v, negated = _uniprops.get_unicode_property_parts(props, prop_value, mode)
-        if self.native_allowed():
-            native = self.native_binary_property(v, negated)
-            if native is not None:
-                return [native]
         everything = _uniprops.ASCII_RANGE if self.is_bytes else _uniprops.UNICODE_RANGE
         if in_group:
             if negated:
@@ -1067,7 +1086,7 @@ class _SearchParser(Generic[AnyStr]):
         """Begin parsing."""
 
         self.verbose = bool(self.re_verbose)
-        self.ignorecase = bool(self.re_ignorecase)
+        self.native = bool(self.re_native)
         self.unicode = bool(self.re_unicode)
         self.ascii = self.re_unicode is not None and not self.re_unicode
         if not self.unicode and not self.ascii:

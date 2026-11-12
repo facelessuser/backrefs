@@ -38,7 +38,7 @@ __all__ = (
     "expand", "expandf", "search", "match", "fullmatch", "split", "findall", "finditer", "sub", "subf",
     "subn", "subfn", "purge", "escape", "DEBUG", "I", "IGNORECASE", "L", "LOCALE", "M", "MULTILINE",
     "S", "DOTALL", "U", "UNICODE", "X", "VERBOSE", "compile", "compile_search", "compile_replace", "Bre",
-    "ReplaceTemplate", "A", "ASCII", "PatternError"
+    "ReplaceTemplate", "A", "ASCII", "NATIVE", "PatternError"
 )
 
 # Expose some common re flags and methods to
@@ -63,6 +63,10 @@ escape = _re.escape
 # Replace flags
 FORMAT = 1
 
+# Search flags
+# On Python 3.16+, let Re handle the Unicode properties it supports natively, using its own rules.
+NATIVE = 0x10000
+
 # Maximum size of the cache.
 _MAXCACHE = 500
 
@@ -75,11 +79,11 @@ def _cached_search_compile(
     re_verbose: bool,
     re_unicode: bool,
     pattern_type: type[AnyStr],
-    re_ignorecase: bool = False
+    re_native: bool = False
 ) -> AnyStr:
     """Cached search compile."""
 
-    return _bre_parse._SearchParser(pattern, re_verbose, re_unicode, re_ignorecase).parse()
+    return _bre_parse._SearchParser(pattern, re_verbose, re_unicode, re_native).parse()
 
 
 @_lru_cache(maxsize=_MAXCACHE)
@@ -140,7 +144,7 @@ def _apply_search_backrefs(
 
     if isinstance(pattern, (str, bytes)):
         re_verbose = bool(VERBOSE & flags)
-        re_ignorecase = bool(IGNORECASE & flags)
+        re_native = bool(NATIVE & flags)
         re_unicode = None
         if bool((ASCII | LOCALE) & flags):
             re_unicode = False
@@ -148,10 +152,10 @@ def _apply_search_backrefs(
             re_unicode = True
         if not (flags & DEBUG):
             p = _cached_search_compile(
-                pattern, re_verbose, re_unicode, type(pattern), re_ignorecase
+                pattern, re_verbose, re_unicode, type(pattern), re_native
             )  # type: AnyStr | Pattern[AnyStr]
         else:  # pragma: no cover
-            p = _bre_parse._SearchParser(pattern, re_verbose, re_unicode, re_ignorecase).parse()
+            p = _bre_parse._SearchParser(pattern, re_verbose, re_unicode, re_native).parse()
     elif isinstance(pattern, Bre):
         if flags:
             raise ValueError("Cannot process flags argument with a compiled pattern")
@@ -419,7 +423,7 @@ def compile_search(
 ) -> Pattern[AnyStr]:
     """Compile with extended search references."""
 
-    return _re.compile(_apply_search_backrefs(pattern, flags), flags)
+    return _re.compile(_apply_search_backrefs(pattern, flags), flags & ~NATIVE)
 
 
 def compile_replace(
@@ -478,7 +482,7 @@ def search(
 ) -> Match[AnyStr] | None:
     """Apply `search` after applying backrefs."""
 
-    return _re.search(_apply_search_backrefs(pattern, flags), string, flags, *args, **kwargs)
+    return _re.search(_apply_search_backrefs(pattern, flags), string, flags & ~NATIVE, *args, **kwargs)
 
 
 def prefixmatch(
@@ -489,7 +493,7 @@ def prefixmatch(
 ) -> Match[AnyStr] | None:
     """Apply `match` after applying backrefs."""
 
-    return _re.match(_apply_search_backrefs(pattern, flags), string, flags=flags, **kwargs)
+    return _re.match(_apply_search_backrefs(pattern, flags), string, flags=flags & ~NATIVE, **kwargs)
 
 
 match = prefixmatch
@@ -503,7 +507,7 @@ def fullmatch(
 ) -> Match[AnyStr] | None:
     """Apply `fullmatch` after applying backrefs."""
 
-    return _re.fullmatch(_apply_search_backrefs(pattern, flags), string, flags=flags, **kwargs)
+    return _re.fullmatch(_apply_search_backrefs(pattern, flags), string, flags=flags & ~NATIVE, **kwargs)
 
 
 def split(
@@ -519,7 +523,7 @@ def split(
         _apply_search_backrefs(pattern, flags),
         string,
         maxsplit=maxsplit,
-        flags=flags,
+        flags=flags & ~NATIVE,
         **kwargs
     )
 
@@ -532,7 +536,7 @@ def findall(
 ) -> list[AnyStr] | list[tuple[AnyStr, ...]]:
     """Apply `findall` after applying backrefs."""
 
-    return _re.findall(_apply_search_backrefs(pattern, flags), string, flags=flags, **kwargs)
+    return _re.findall(_apply_search_backrefs(pattern, flags), string, flags=flags & ~NATIVE, **kwargs)
 
 
 def finditer(
@@ -543,7 +547,7 @@ def finditer(
 ) -> Iterator[Match[AnyStr]]:
     """Apply `finditer` after applying backrefs."""
 
-    return _re.finditer(_apply_search_backrefs(pattern, flags), string, flags=flags, **kwargs)
+    return _re.finditer(_apply_search_backrefs(pattern, flags), string, flags=flags & ~NATIVE, **kwargs)
 
 
 def sub(

@@ -53,6 +53,40 @@ Matches can also be preformed without pre-compiling.
 bre.match(r'\R', '\n')
 ```
 
+### Native Unicode Properties
+
+Python 3.16 adds Unicode properties (`\p{...}`) to Re. By default, Backrefs still handles all Unicode properties
+itself, so they behave the same on every Python version. With the `NATIVE` flag, on Python 3.16+, Unicode properties are
+left to Re instead.
+
+```py
+bre.compile(r'\p{Uppercase_Letter}', bre.NATIVE)
+```
+
+Backrefs only converts the syntax Re doesn't accept, so that you can keep using the forms Backrefs supports:
+
+-   `\pL` is passed to Re as `\p{L}`, `\p{^Lu}` as `\P{Lu}`, and `\p{gc:Lu}` as `\p{gc=Lu}`.
+-   Names that Re spells differently are converted to Re's: `\p{Uppercase_Letter}` is passed as `\p{Lu}`, and
+    `\p{Alpha=No}` as `\P{Alphabetic}`.
+-   Any other name is left as written. Re handles the properties it supports, including some Backrefs doesn't (such as
+    `\p{Numeric}`), and raises an error for any it doesn't support yet.
+
+Re's rules then apply to Unicode properties, and they differ from Backrefs' rules:
+
+-   Re only supports the properties it implements, which is currently a subset of General Category and a few binary
+    properties.
+-   Re's properties are not affected by `IGNORECASE`: `(?i)\p{Lu}` does not match `a`.
+-   Re's properties ignore the `ASCII` flag, except for those that work like `\d`, `\s`, and `\w`.
+-   Some properties are defined differently. For example, Re's `alpha`, `alnum`, `space`, and `word` follow `str` methods
+    such as `str.isalpha()`.
+-   Re doesn't support Unicode properties in byte strings.
+
+Everything else Backrefs adds, such as POSIX classes (`[[:alpha:]]`) and `\X`, is still handled by Backrefs with its
+usual rules. `NATIVE` has no effect before Python 3.16.
+
+> [!warning] Experimental
+> `NATIVE` is experimental while Python 3.16 is in development, and may change.
+
 ## Replacements
 
 Replace templates are a little different than search patterns and require a bit more control to accomplish some of the

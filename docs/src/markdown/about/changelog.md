@@ -13,9 +13,10 @@ icon: lucide/scroll-text
     (`[A--B]`, `[A&&B]`, and `[A||B]`) and nested sets.
 -   **NEW**: `bre`: On Python 3.16+, a range in a character set that starts or ends with a Unicode property or POSIX
     class (`[a-\p{L}]`) is an error, matching Re. Older versions still treat the `-` as a literal.
--   **NEW**: `bre`: On Python 3.16+, General Category values that Re supports (such as `\p{Lu}` or
-    `\p{Uppercase_Letter}`), and the `Any`, `Assigned`, and `ASCII` properties, are normalized and handled by Re
-    natively in Unicode string patterns without `IGNORECASE` or the `ASCII` flag, where Re gives the same result.
+-   **NEW**: `bre`: Add the experimental `NATIVE` flag. On Python 3.16+, it leaves Unicode properties (`\p{...}`) to Re,
+    converted to the syntax Re accepts (`\p{Uppercase_Letter}` is passed as `\p{Lu}`), and Re's rules apply. POSIX
+    classes and other syntax Backrefs adds are still handled by Backrefs. Without the flag, Backrefs handles all
+    properties as before.
 -   **FIX**: `bre`: Fix the inverse of the `No_Block` block property (`\P{No_Block}`) not including the
     Supplementary Private Use Area blocks (`U+F0000` to `U+10FFFF`).
 -   **FIX**: `bre`: Fix negated Unicode properties and POSIX classes (`\P{Lu}`, `\p{^Lu}`, `[[:^upper:]]`) matching

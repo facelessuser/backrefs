@@ -735,3 +735,60 @@ def get_general_category_value(prop: str, value: str | None = None) -> tuple[str
             return None  # pragma: no cover
         category = _general_category_name(name[2:])
     return (category, negate) if category is not None else None
+
+
+def _resolves(get_property: Callable[[str], str], name: str) -> bool:
+    """Check if a name resolves with the given property getter."""
+
+    try:
+        get_property(name)
+    except Exception:
+        return False
+    return True
+
+
+def get_binary_property_value(prop: str, value: str | None = None) -> tuple[str, bool] | None:
+    """
+    Get the name of a binary property and whether it is negated, or `None` if it isn't one.
+
+    The property and value must be normalized (lowercase, with `[ -_]` removed). Names are resolved as
+    `get_unicode_property` does, and the name returned is the one in the binary property table, with aliases
+    resolved: `alpha` gives `('alphabetic', False)`, and `^isalpha` or `alpha` with the value `no` give
+    `('alphabetic', True)`.
+    """
+
+    negate = prop.startswith('^')
+    name = prop[1:] if negate else prop
+
+    if value is not None:
+        name = _strip_is(name, _is_property_name)
+        if not _is_binary(name):
+            return None
+        if value in ('n', 'no', 'f', 'false'):
+            negate = not negate
+        elif value not in ('y', 'yes', 't', 'true'):
+            return None
+    elif _general_category_name(name) is not None or _resolves(get_script_extension_property, name):
+        # General Category and Script Extensions are tried before Binary.
+        return None
+    elif not _is_binary(name):
+        # An `Is` form, which is only tried after Block, and tries General Category and Script first.
+        base = name[2:]
+        if (
+            not name.startswith('is') or _resolves(get_block_property, name) or
+            _general_category_name(base) is not None or
+            alias.unicode_alias['script'].get(base, base) in _script_extension_names() or
+            not _is_binary(base)
+        ):
+            return None
+        name = base
+
+    return alias.unicode_alias['binary'].get(name, name), negate
+
+
+def _script_extension_names() -> dict[str, str]:
+    """Get the Script Extensions table."""
+
+    from .unidata import scriptextensions as scx
+
+    return scx.unicode_script_extensions
