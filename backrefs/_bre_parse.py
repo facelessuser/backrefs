@@ -56,6 +56,11 @@ _RE_UNSUPPORTED_GENERAL_CATEGORY = frozenset(
     )
 )
 
+# Binary properties that Python 3.16+ Re supports with the same characters as Backrefs (see
+# `_SearchParser.native_property`).
+_RE_BINARY_PROPERTIES = ('Any', 'Assigned', 'ASCII')
+_re_binary_sets = {}  # type: dict[str, tuple[str, bool]]
+
 # Case upper or lower
 _UPPER = 1
 _LOWER = 2
@@ -941,6 +946,38 @@ class _SearchParser(Generic[AnyStr]):
             raise PatternError(f'bad character range {start}-{end} at position {index}')
         return None if start_value is not None else '\\377'
 
+    def native_allowed(self) -> bool:
+        """
+        Check if properties Re supports can be left to Re, as it gives the same result as Backrefs.
+
+        That is the case in a str pattern in Unicode mode without case-insensitive matching on Python 3.16+: Re's
+        properties ignore `IGNORECASE`, and except for `Nd`, the `ASCII` flag, while Backrefs' honor both.
+        """
+
+        return _util.PY316 and not self.is_bytes and self.unicode and not self.ignorecase
+
+    @staticmethod
+    def native_binary_property(text: str, negated: bool) -> str | None:
+        r"""
+        Get a binary property Re supports from its characters, otherwise `None`.
+
+        `Any`, `Assigned`, and `ASCII` are matched by their characters, so every form Backrefs accepts for them
+        (`\p{ASCII=No}`, `\p{IsAny}`, `[[:^assigned:]]`), or anything else with the same characters, is left to Re.
+        """
+
+        if not _re_binary_sets:
+            for name in _RE_BINARY_PROPERTIES:
+                for inverse in (False, True):
+                    chars = _uniprops.get_unicode_property(('^' if inverse else '') + name.lower())
+                    if chars:
+                        _re_binary_sets[chars] = (name, inverse)
+
+        found = _re_binary_sets.get(text)
+        if found is None:
+            return None
+        name, inverse = found
+        return f'\\{"P" if negated != inverse else "p"}{{{name}}}'
+
     def native_property(self, props: str, prop_value: str | None) -> str | None:
         r"""
         Get a property in the form Re accepts, if Re can handle it natively, otherwise `None`.
@@ -951,7 +988,7 @@ class _SearchParser(Generic[AnyStr]):
         Re's properties ignore `IGNORECASE`, and except for `Nd`, the `ASCII` flag, while Backrefs' honor both.
         """
 
-        if not _util.PY316 or self.is_bytes or not self.unicode or self.ignorecase:
+        if not self.native_allowed():
             return None
         category = _uniprops.get_general_category_value(props, prop_value)
         if category is None or category[0] in _RE_UNSUPPORTED_GENERAL_CATEGORY:
@@ -995,6 +1032,10 @@ class _SearchParser(Generic[AnyStr]):
         # Negated properties are expressed as a negated set of the property's characters, so that they work with
         # case-insensitive matching (see `negated_set_text`).
         v, negated = _uniprops.get_unicode_property_parts(props, prop_value, mode)
+        if self.native_allowed():
+            native = self.native_binary_property(v, negated)
+            if native is not None:
+                return [native]
         everything = _uniprops.ASCII_RANGE if self.is_bytes else _uniprops.UNICODE_RANGE
         if in_group:
             if negated:

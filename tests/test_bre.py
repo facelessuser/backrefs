@@ -1291,6 +1291,33 @@ class TestNativeProperties(unittest.TestCase):
         self.assertTrue(p.fullmatch('A') is not None)
         self.assertTrue(p.fullmatch('a') is None)
 
+    def test_native_binary(self):
+        """`Any`, `Assigned`, and `ASCII` are left to Re in every form, and so is anything with the same characters."""
+
+        for pattern, expected in (
+            (r'\p{Any}', r'\p{Any}'),
+            (r'\P{Any}', r'\P{Any}'),
+            (r'\p{Any=Yes}', r'\p{Any}'),
+            (r'\p{IsAny}', r'\p{Any}'),
+            (r'\p{Assigned}', r'\p{Assigned}'),
+            (r'\P{Assigned}', r'\P{Assigned}'),
+            (r'\p{ASCII}', r'\p{ASCII}'),
+            (r'\p{ASCII=No}', r'\P{ASCII}'),
+            (r'\P{ASCII=No}', r'\p{ASCII}'),
+            (r'\p{IsASCII}', r'\p{ASCII}'),
+            (r'\p{InASCII}', r'\p{ASCII}'),
+            (r'\p{Block=Basic_Latin}', r'\p{ASCII}'),
+            (r'[[:ascii:]]', r'[\p{ASCII}]'),
+            (r'[[:^assigned:]x]', r'[\P{Assigned}x]'),
+            (r'[a\P{ASCII}--\p{Assigned}]', r'[a\P{ASCII}--\p{Assigned}]'),
+        ):
+            self.assertEqual(bre.compile_search(pattern).pattern, expected, pattern)
+
+        # Not where Re would give a different result
+        for pattern, flags in ((r'\p{ASCII}', re.IGNORECASE), (r'\p{Assigned}', re.ASCII), (r'(?i:\p{Any})', 0)):
+            self.assertNotIn(r'\p', bre.compile_search(pattern, flags).pattern, pattern)
+        self.assertNotIn(rb'\p', bre.compile_search(rb'\p{Any}').pattern)
+
     def test_not_native(self):
         """Values Re doesn't support, other properties, and cases where Re would give a different result."""
 

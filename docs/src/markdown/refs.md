@@ -170,11 +170,11 @@ On Python 3.16+, which adds set operations to character classes (`[A--B]`, `[A&&
 and POSIX character classes are members of the operand they appear in: `[\p{L}--\p{Lu}]`, `[[:alpha:]&&[:upper:]]`, or
 `[a-z--[\p{Lu}[:digit:]]]`.
 
-Python 3.16 also adds some Unicode properties to Re. On Python 3.16+, General Category values that Re supports are
-handled by Re itself, using the short name Re accepts: `\p{Uppercase_Letter}`, `\p{gc=Lu}`, or `\p{^Lu}` are passed to
-Re as `\p{Lu}` or `\P{Lu}`. This only applies where Re gives the same result as Backrefs: in Unicode string patterns
-without `IGNORECASE` or the `ASCII` flag, as Re's properties ignore both. Other General Category values and other
-properties are handled by Backrefs as before.
+Python 3.16 also adds some Unicode properties to Re. On Python 3.16+, General Category values that Re supports, and the
+`Any`, `Assigned`, and `ASCII` properties, are handled by Re itself, using the form Re accepts: `\p{Uppercase_Letter}`,
+`\p{gc=Lu}`, or `\p{^Lu}` are passed to Re as `\p{Lu}` or `\P{Lu}`, and `\p{ASCII=No}` as `\P{ASCII}`. This only applies
+where Re gives the same result as Backrefs: in Unicode string patterns without `IGNORECASE` or the `ASCII` flag, as Re's
+properties ignore both. Other General Category values and other properties are handled by Backrefs as before.
 
 When specifying a property, the property and value matching is case insensitive and characters like `[ -_]` will be
 stripped out.  So the following are all equivalent: `\p{Uppercase_Letter}`, `\p{Uppercase-letter}`,

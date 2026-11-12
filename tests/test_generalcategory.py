@@ -230,12 +230,29 @@ class TestGeneralCategory(unittest.TestCase):
             (('^gc', 'l'), ('l', True)),
             (('digit',), ('nd', False)),
             (('casedletter',), ('lc', False)),
+            # With an initial `is`
+            (('islu',), ('lu', False)),
+            (('^isuppercaseletter',), ('lu', True)),
+            (('gc', 'islu'), ('lu', False)),
+            (('isgc', 'lu'), ('lu', False)),
+            (('^isgeneralcategory', 'isl'), ('l', True)),
         ):
             self.assertEqual(uniprops.get_general_category_value(*args), expected, args)
 
         # Not a General Category value
-        for args in (('alpha',), ('latin',), ('script', 'latin'), ('gc', 'xx'), ('xx',), ('^',), ('lul',)):
+        for args in (
+            ('alpha',), ('latin',), ('script', 'latin'), ('gc', 'xx'), ('xx',), ('^',), ('lul',),
+            # An initial `is` on another kind of property, or more than once
+            ('islatin',), ('isalpha',), ('isisl',), ('gc', 'isislu'), ('isisgc', 'lu'), ('isalpha', 'yes')
+        ):
             self.assertIsNone(uniprops.get_general_category_value(*args), args)
+
+        # The same as `get_unicode_property`, for every General Category value, with and without an initial `is`.
+        for k, v in alias.unicode_alias['generalcategory'].items():
+            for name in (k, 'is' + k):
+                result = uniprops.get_general_category_value(name)
+                self.assertEqual(result, (v, False), name)
+                self.assertEqual(uniprops.get_unicode_property(name), uniprops.get_unicode_property(v), name)
 
         # Every General Category value and alias
         for k, v in alias.unicode_alias['generalcategory'].items():

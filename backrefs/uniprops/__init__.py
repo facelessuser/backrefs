@@ -708,23 +708,30 @@ def get_general_category_value(prop: str, value: str | None = None) -> tuple[str
 
     The property and value must be normalized (lowercase, with `[ -_]` removed). For example, `uppercaseletter`
     and `lu` give `('lu', False)`, `^l` gives `('l', True)`, and `gc` with the value `lu` gives `('lu', False)`.
-    An unqualified name is a General Category value if it is a valid one, as General Category is tried first
-    when retrieving an unqualified property.
+    Names are resolved as `get_unicode_property` does: an initial `is` is allowed on the property name and on the
+    value (`isgc` with `islu`), and an unqualified name is a General Category value if it is a valid one, or if
+    it is one with an initial `is` (`islu`) and isn't the name of another kind of property.
     """
-
-    from .unidata import generalcategory as prop_table
 
     negate = prop.startswith('^')
     name = prop[1:] if negate else prop
+
     if value is not None:
+        name = _strip_is(name, _is_property_name)
         if alias.unicode_alias['_'].get(name, name) != 'generalcategory':
             return None
-        name = value
+        category = _general_category_name(_strip_is(value, lambda v: _general_category_name(v) is not None))
+        return (category, negate) if category is not None else None
 
-    name = alias.unicode_alias['generalcategory'].get(name, name)
-    table = prop_table.unicode_properties
-    if len(name) == 1:
-        valid = name in table
-    else:
-        valid = len(name) == 2 and name[0] in table and name[1] in table[name[0]]
-    return (name, negate) if valid else None
+    category = _general_category_name(name)
+    if category is None and name.startswith('is'):
+        # An initial `is` is only considered after the name as written is tried as every other kind of property.
+        for get_property in (get_script_extension_property, get_binary_property, get_block_property):
+            try:
+                get_property(name)
+            except Exception:
+                continue
+            # No property name currently begins with `is` (see the test `test_is_prefix_unambiguous`).
+            return None  # pragma: no cover
+        category = _general_category_name(name[2:])
+    return (category, negate) if category is not None else None
