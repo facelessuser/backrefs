@@ -68,8 +68,8 @@ Backrefs only converts the syntax Re doesn't accept, so that you can keep using 
 -   `\pL` is passed to Re as `\p{L}`, `\p{^Lu}` as `\P{Lu}`, and `\p{gc:Lu}` as `\p{gc=Lu}`.
 -   Names that Re spells differently are converted to Re's: `\p{Uppercase_Letter}` is passed as `\p{Lu}`, and
     `\p{Alpha=No}` as `\P{Alphabetic}`.
--   Any other name is left as written. Re handles the properties it supports, including some Backrefs doesn't (such as
-    `\p{Numeric}`), and raises an error for any it doesn't support yet.
+-   Any other name is left as written. Re handles the properties it supports, and raises an error for any it doesn't
+    support yet.
 
 Re's rules then apply to Unicode properties, and they differ from Backrefs' rules:
 

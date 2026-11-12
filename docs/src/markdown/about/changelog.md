@@ -5,6 +5,8 @@ icon: lucide/scroll-text
 
 ## 8.3
 
+-   **NEW**: `bre`: Add the binary properties `Numeric` and `Printable`, which follow Python's `str.isnumeric()` and
+    `str.isprintable()`, as the properties of the same names in Python 3.16+ Re do.
 -   **NEW**: `bre`: Add the binary properties `Any`, `Assigned`, and `ASCII`, which UTS \#18 requires but the Unicode
     Character Database does not define. `ASCII` was previously only available as an alias of the `Basic_Latin` block.
 -   **NEW**: `bre`: Allow an initial `Is` on General Category values (`\p{IsLu}` or `\p{gc=IsLu}`) and on property names

@@ -233,3 +233,55 @@ class TestBinary(unittest.TestCase):
             prop, negated = result
             expected = uniprops.get_unicode_property(('^' if negated else '') + prop)
             self.assertEqual(uniprops.get_unicode_property(name), expected, name)
+
+    def test_python_properties(self):
+        """Test `Numeric` and `Printable`, which follow Python's `str.isnumeric()` and `str.isprintable()`."""
+
+        import re._parser as parser
+        import unicodedata
+        from backrefs.uniprops.unidata import generalcategory
+
+        def code_points(text):
+            if not text:
+                return set()
+            node = parser.parse(f'[{text}]')[0]
+            points = set()
+            for op, av in [node] if node[0] is parser.LITERAL else node[1]:
+                points.update([av] if op is parser.LITERAL else range(av[0], av[1] + 1))
+            return points
+
+        everything = set(range(0x110000))
+        ascii_range = set(range(0x80))
+
+        # From the Unicode data the tables are built with
+        numeric = set()
+        for value in ('decimal', 'digit', 'numeric'):
+            numeric |= code_points(uniprops.get_unicode_property('numerictype', value))
+        gc = generalcategory.unicode_properties
+        other_or_separator = set()
+        for major in ('c', 'z'):
+            for minor, value in gc[major].items():
+                if not minor.startswith('^'):
+                    other_or_separator |= code_points(value)
+        printable = (everything - other_or_separator) | {0x20}
+
+        for table, limit in ((binary.unicode_binary, everything), (binary.ascii_binary, ascii_range)):
+            for name, points in (('numeric', numeric & limit), ('printable', printable & limit)):
+                self.assertEqual(code_points(table[name]), points, name)
+                self.assertEqual(code_points(table['^' + name]), everything - points, name)
+
+        # The same as Python, when the tables are for the Unicode version Python uses
+        if f'version {unicodedata.unidata_version} ' in binary.__doc__:
+            self.assertEqual(numeric, {c for c in everything if chr(c).isnumeric()})
+            self.assertEqual(printable, {c for c in everything if chr(c).isprintable()})
+
+    def test_python_property_forms(self):
+        """Test that `Numeric` and `Printable` can be used like other binary properties."""
+
+        for name in ('numeric', 'printable'):
+            positive = uniprops.get_unicode_property(name)
+            negative = uniprops.get_unicode_property('^' + name)
+            for prop, value in ((name, 'yes'), ('^' + name, 'no'), ('is' + name, None)):
+                self.assertEqual(uniprops.get_unicode_property(prop, value), positive, (prop, value))
+            for prop, value in ((name, 'no'), ('^' + name, None), ('^is' + name, None)):
+                self.assertEqual(uniprops.get_unicode_property(prop, value), negative, (prop, value))

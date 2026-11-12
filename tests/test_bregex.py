@@ -1,14 +1,17 @@
 # -*- coding: utf-8 -*-
 """Test bregex lib."""
 import unittest
-from backrefs import bregex
-from backrefs import _bregex_parse
-from backrefs.util import PatternError
-import regex
 import pytest
 import random
 import copy
 import time
+from backrefs.util import PatternError
+
+# Regex may not be available yet for the newest Python versions.
+regex = pytest.importorskip('regex')
+
+from backrefs import bregex  # noqa: E402
+from backrefs import _bregex_parse  # noqa: E402
 try:
     import _regex_core
 except ImportError:

@@ -443,6 +443,23 @@ class TestSearchTemplate(unittest.TestCase):
         self.assertEqual(len([c for c in range(256) if bre.fullmatch(rb'\p{Any}', bytes([c]))]), 256)
         self.assertEqual(len([c for c in range(256) if bre.fullmatch(rb'\p{ASCII}', bytes([c]))]), 128)
 
+    def test_python_properties(self):
+        """Test `Numeric` and `Printable`, which follow Python's `str.isnumeric()` and `str.isprintable()`."""
+
+        numeric = bre.compile(r'\p{Numeric}')
+        for c in ('5', chr(0x0663), chr(0x00BD), chr(0x216B), chr(0x5146)):
+            self.assertTrue(numeric.fullmatch(c) is not None, c)
+        self.assertTrue(numeric.fullmatch('a') is None)
+
+        printable = bre.compile(r'\p{Printable}')
+        self.assertTrue(printable.fullmatch('a') is not None)
+        self.assertTrue(printable.fullmatch(' ') is not None)
+        for c in ('\t', '\n', '\xa0', '\xad', chr(0xE000), chr(0x0378)):
+            self.assertTrue(printable.fullmatch(c) is None, c)
+
+        for pattern, expected in ((rb'\p{Numeric}', range(0x30, 0x3A)), (rb'\p{Printable}', range(0x20, 0x7F))):
+            self.assertEqual([c for c in range(256) if bre.fullmatch(pattern, bytes([c]))], list(expected), pattern)
+
     def test_is_prefix(self):
         """An initial `is` is allowed on property names and General Category values, as Unicode allows."""
 
@@ -1330,7 +1347,9 @@ class TestNativeProperties(unittest.TestCase):
             # Names left as written
             (r'\p{word}', r'\p{word}'),
             (r'\p{Numeric}', r'\p{Numeric}'),
+            (r'\p{IsNumeric}', r'\p{Numeric}'),
             (r'\p{Printable}', r'\p{Printable}'),
+            (r'\p{Printable=No}', r'\P{Printable}'),
             (r'\p{Script:Latin}', r'\p{Script=Latin}'),
             (r'\p{^Latin}', r'\P{Latin}'),
             # In character sets

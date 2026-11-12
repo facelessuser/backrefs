@@ -197,6 +197,14 @@ Property   | Matches
 `Assigned` | Every character that is assigned (everything not in General Category `Cn`).
 `ASCII`    | Every ASCII character (`U+0000` to `U+007F`). This is the same as the `ASCII` alias of the `Basic_Latin` block.
 
+The binary properties `Numeric` and `Printable` are also available. These are not Unicode properties either, but follow
+Python's string methods, as the properties of the same names in Python 3.16+ Re do:
+
+Property    | Matches
+----------- | -------
+`Numeric`   | Every character for which `str.isnumeric()` is true: those with a numeric type (`Decimal`, `Digit`, or `Numeric`).
+`Printable` | Every character for which `str.isprintable()` is true: everything not in General Category Other (`C`) or Separator (`Z`), except the ASCII space.
+
 ### Property Short Names
 
 General Category, Script Extensions, Blocks, and Binary all can be specified in a short form using just their name or

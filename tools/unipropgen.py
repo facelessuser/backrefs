@@ -699,6 +699,24 @@ def gen_binary(table, output, ascii_props=False, append=False, prefix="", aliase
     binary['assigned'] = [x for x in range(0, max_range + 1) if x not in unassigned]
     binary['ascii'] = list(range(0, min(MAXVALIDASCII, max_range) + 1))
 
+    # Python's `str.isnumeric()` and `str.isprintable()`, which Python 3.16+ Re also provides as properties.
+    # `Numeric` is everything with a numeric type (`Decimal`, `Digit`, or `Numeric`), and `Printable` is everything
+    # that is not in General Category Other (`C`) or Separator (`Z`), except the ASCII space.
+    binary['numeric'] = []
+    with open(os.path.join(HOME, 'unicodedata', UNIVERSION, 'DerivedNumericType.txt'), 'r', encoding='utf-8') as uf:
+        for line in uf:
+            data = line.split('#')[0].split(';')
+            if len(data) < 2:
+                continue
+            binary['numeric'].extend(
+                create_span([int(i, 16) for i in data[0].strip().split('..')], is_bytes=ascii_props)
+            )
+    other_or_separator = set()
+    for category in ('c', 'z'):
+        for points in table[category].values():
+            other_or_separator.update(points)
+    binary['printable'] = [x for x in range(0, max_range + 1) if x == 0x20 or x not in other_or_separator]
+
     for filename, include in binary_props:
         with open(os.path.join(HOME, 'unicodedata', UNIVERSION, filename), 'r', encoding='utf-8') as uf:
             for line in uf:

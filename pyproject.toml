@@ -137,7 +137,8 @@ dependencies = [
     "mypy",
     "ruff",
     "build",
-    "regex"
+    # Temporary: Regex is not available for Python 3.16 yet, so it is tested without Regex.
+    "regex; python_version < '3.16'"
 ]
 
 [tool.hatch.envs.docs]
