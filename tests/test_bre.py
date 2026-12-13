@@ -600,7 +600,8 @@ class TestSearchTemplate(unittest.TestCase):
         self.assertIsNone(bre.fullmatch(rb'[^A\P{ASCII}\N{SNOWMAN}-\N{SNOWFLAKE}-Z]+', b'0Z'))
         self.assertIsNone(bre.fullmatch(rb'[-\N{SNOWMAN}-\N{SNOWFLAKE}-Z]', b'0'))
         self.assertIsNotNone(bre.fullmatch(rb'[-\N{SNOWMAN}-\N{SNOWFLAKE}-Z]', b'-'))
-        self.assertIsNotNone(bre.fullmatch(rb'[-\N{SNOWMAN}-\N{SNOWFLAKE}--Z]', b'0'))
+        # `--` is a set difference in Python 3.16+, and was a range starting with `-` before that.
+        self.assertEqual(bre.fullmatch(rb'[-\N{SNOWMAN}-\N{SNOWFLAKE}--Z]', b'0') is None, PY316_PLUS)
         self.assertIsNotNone(bre.fullmatch(rb'[-\N{SNOWMAN}-\N{SNOWFLAKE}--Z]', b'-'))
         self.assertEqual(bre.fullmatch(r'[^\0\P{ASCII}7]+', 'B\x07').group(0), 'B\x07')
         self.assertIsNone(bre.fullmatch(r'[^\0\P{ASCII}7]+', 'B\x00'))
@@ -690,6 +691,9 @@ class TestSearchTemplate(unittest.TestCase):
             (r'\N{LATIN CAPITAL LETTER C}', 'C'), (r'\p{ASCII_Hex_Digit}', 'ABCDEF'), ('A-Z', 'ABCDEFG'), ('é', ''),
             ('C-ED', 'CDE'), (r'C-\U0010ffff', 'CDEFG'), (r'C\[', 'C')
         ):
+            if PY316_PLUS and member == 'C-':
+                # Python 3.16+ treats a range next to a property as an error.
+                continue
             kept = [c for c in 'ABCDEFG' if c not in removed]
             p = bre.compile_search(fr'[^{member}\P{{Lu}}]')
             self.assertNotIn('(?', p.pattern, member)
@@ -1314,10 +1318,10 @@ class TestSetOperations(unittest.TestCase):
     DIGIT = frozenset('0123456789')
 
     @staticmethod
-    def matches(pattern, chars=None):
+    def matches(pattern, chars=None, flags=0):
         """Get the characters (or bytes) that the pattern matches."""
 
-        p = bre.compile(pattern)
+        p = bre.compile(pattern, flags)
         if isinstance(pattern, bytes):
             return frozenset(c for c in range(256) if p.fullmatch(bytes([c])))
         if chars is None:
@@ -1435,6 +1439,43 @@ class TestSetOperations(unittest.TestCase):
         for pattern in (b'[' + big + b'-x]', b'[' + big2 + b'-' + big + b']', b'[a--' + big2 + b'-' + big + b']'):
             with pytest.raises(PatternError, match='bad character range'):
                 bre.compile(pattern)
+
+    def test_members_around_removed_members(self):
+        """Members next to each other only because what is between them was removed are still separate members."""
+
+        ascii_chars = [chr(c) for c in range(0x80)]
+        for pattern, expected in (
+            # Not a set operator
+            (r'[x&\P{ASCII}&a]', '&ax'),
+            (r'[x|\P{ASCII}|a]', 'ax|'),
+            (r'[x~\P{ASCII}~a]', 'ax~'),
+            (r'[b--x&\P{ASCII}&b]', ''),
+            (r'[a|\P{ASCII}]', 'a|'),
+            (r'[a|\P{ASCII}--a]', '|'),
+            (r'[\\|\P{ASCII}--a]', '\\|'),
+            (r'[a-c-\P{ASCII}--a]', '-bc'),
+            (r'[ab&\P{ASCII}&&b&]', '&b'),
+            # Not a range
+            (r'[\P{ASCII}a-]', '-a'),
+            (r'[\P{ASCII}a---]', 'a'),
+            # Not a different octal escape
+            (r'[\10\P{ASCII}1]', '\x081'),
+            (r'[\10\p{Nd}]', '\x080123456789'),
+            (r'[\0-\7\p{Nd}]', '\0\1\2\3\4\5\6\x070123456789'),
+            (r'[\10\p{Nd}--1]', '\x08023456789'),
+        ):
+            for flags in (0, re.IGNORECASE):
+                self.assertEqual(self.matches(pattern, flags=flags) & set(ascii_chars), set(expected) | (
+                    {c.swapcase() for c in expected} if flags else set()
+                ), (pattern, flags))
+
+        for pattern, expected in (
+            (rb'[x&\p{Han}&a]', b'&ax'),
+            (rb'[a&\p{Han}&&&]', b'&'),
+            (rb'[x&\N{SNOWMAN}-\N{SNOWFLAKE}&a]', b'&ax'),
+            (rb'[a\N{SNOWMAN}-\N{SNOWFLAKE}-Z]', b'-Za'),
+        ):
+            self.assertEqual(self.matches(pattern), set(expected), pattern)
 
     def test_negated_properties_in_operations(self):
         """Negated properties in set operations should not match the other case of characters in the property."""

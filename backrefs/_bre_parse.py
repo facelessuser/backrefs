@@ -46,6 +46,9 @@ _SET_CHAR = (
 _RE_SET_MEMBER = _re.compile(fr'({_SET_CHAR})(?:-({_SET_CHAR}))?', _re.DOTALL)
 # Set operators that Re either supports or warns about
 _RE_SET_OPERATOR = _re.compile(r'--|&&|\|\||~~')
+_SET_OPERATOR_CHARS = frozenset(('-', '&', '|', '~'))
+# An octal escape at the end of a set member that a following octal digit would become part of
+_RE_SHORT_OCTAL = _re.compile(r'\\([0-7]{1,2})\Z')
 
 _CURLY_BRACKETS_ORD = frozenset((0x7b, 0x7d))
 
@@ -852,7 +855,45 @@ class _SearchParser(Generic[AnyStr]):
             text = f'[{_uniprops.ASCII_RANGE if self.is_bytes else _uniprops.UNICODE_RANGE}]'
         return [text]
 
-    def parse_set(self, i: _util.StringIter) -> str:
+    @staticmethod
+    def join_set_members(parts: list[str], op: str | None = None) -> str:
+        r"""
+        Join the members of a set operand, which is followed by the operator `op`, if any.
+
+        A member can expand to nothing (or be a negated property, which is added later), which leaves the members
+        around it next to each other. Make sure they are not seen as something else, such as `[x&\P{L}&y]` becoming
+        an intersection (`x&&y`), or `[\10\P{L}1]` becoming a different octal escape (`\101`).
+        """
+
+        members = []  # type: list[str]
+        removed = False
+        for part in parts:
+            if not part:
+                removed = True
+                continue
+            if members:
+                if part[0] in _OCTAL:
+                    members[-1] = _RE_SHORT_OCTAL.sub(lambda m: f'\\{m.group(1):0>3}', members[-1])
+                elif removed and part[0] in _SET_OPERATOR_CHARS:
+                    part = '\\' + part
+            members.append(part)
+            removed = False
+
+        text = ''.join(members)
+        return _SearchParser.escape_set_end(text) if removed and op else text
+
+    @staticmethod
+    def escape_set_end(text: str) -> str:
+        """Escape the last character of a set's members if it could become part of an operator that follows."""
+
+        if text and text[-1] in _SET_OPERATOR_CHARS:
+            before = text[:-1]
+            if (len(before) - len(before.rstrip('\\'))) % 2 == 0:
+                # It isn't already escaped.
+                return f'{before}\\{text[-1]}'
+        return text
+
+    def parse_set(self, i: _util.StringIter, nested: bool = False) -> str:
         """Parse a character set, starting after its opening `[`, through its closing `]`."""
 
         negate = self.peek(i) == '^'
@@ -861,7 +902,13 @@ class _SearchParser(Generic[AnyStr]):
         parts = ['[^' if negate else '[']
         first = True
         while True:
-            text, op = self.parse_set_operand(i, first)
+            text, negated_members, op = self.parse_set_operand(i, first)
+            if negated_members:
+                if first and op is None and not nested:
+                    # There are no operations, so this is the same as it is for older Python versions.
+                    self.negated_members = negated_members
+                    return self.negated_set_text(f'{parts[0]}{text}]', negate)
+                text = self.set_operand_text(text, negated_members, first)
             if not text:
                 # Every member of the operand is a property that matches nothing.
                 text = self._empty_operand if first else f'[{self._empty_operand}]'
@@ -872,25 +919,25 @@ class _SearchParser(Generic[AnyStr]):
             parts.append(op)
             first = False
 
-    def parse_set_operand(self, i: _util.StringIter, first: bool) -> tuple[str, str | None]:
+    def parse_set_operand(self, i: _util.StringIter, first: bool) -> tuple[str, list[str], str | None]:
         """
         Parse a set operand, up to and including the operator or `]` that ends it.
 
-        Return the operand and the operator that ended it, or `None` if the set ended.
+        Return the operand's members, the characters of its negated properties, which are not included in the
+        members, and the operator that ended it, or `None` if the set ended.
         """
 
-        # Negated properties in this operand are added once the operand is complete.
         outer = self.negated_members
         self.negated_members = []
         try:
             text, op = self.parse_set_operand_members(i, first)
-            return self.set_operand_text(text, first), op
+            return text, self.negated_members, op
         finally:
             self.negated_members = outer
 
-    def set_operand_text(self, text: str, first: bool) -> str:
+    def set_operand_text(self, text: str, negated_members: list[str], first: bool) -> str:
         r"""
-        Get the text of a set operand, including its negated properties.
+        Get the text of a set operand that contains negated properties.
 
         Under case-insensitive matching, a negated property must be a negated set of the property's characters
         (`[^...]`), as a set of the characters outside the property would also match the other case of the
@@ -898,11 +945,8 @@ class _SearchParser(Generic[AnyStr]):
         operand `R\P{A}` becomes `R||[^A]`, and any other operand becomes a nested set, `[R||[^A]]`.
         """
 
-        if not self.negated_members:
-            return text
-
-        negated = '||'.join(f'[^{m}]' for m in self.negated_members)
-        if not first and not text and len(self.negated_members) == 1:
+        negated = '||'.join(f'[^{m}]' for m in negated_members)
+        if not first and not text and len(negated_members) == 1:
             # A nested set can be the entire operand.
             return negated
         if not text:
@@ -911,7 +955,7 @@ class _SearchParser(Generic[AnyStr]):
         elif not first and text.startswith('^'):
             # A literal `^` at the start of a nested set would negate it.
             text = '\\' + text
-        union = f'{text}||{negated}'
+        union = f'{self.escape_set_end(text)}||{negated}'
         return union if first else f'[{union}]'
 
     def parse_set_operand_members(self, i: _util.StringIter, first: bool) -> tuple[str, str | None]:
@@ -931,7 +975,7 @@ class _SearchParser(Generic[AnyStr]):
             next(i)
             pending = self.get_posix_set_item(i, index)
             if pending is None:
-                nested = self.parse_set(i)
+                nested = self.parse_set(i, True)
                 c = next(i)
                 if c == ']':
                     return nested, None
@@ -949,10 +993,10 @@ class _SearchParser(Generic[AnyStr]):
                 if has_member:
                     # `]` and operators are only recognized after at least one member.
                     if c == ']':
-                        return ''.join(parts), None
+                        return self.join_set_members(parts), None
                     if c in ('-', '&', '|') and self.peek(i) == c:
                         next(i)
-                        return ''.join(parts), c * 2
+                        return self.join_set_members(parts, c * 2), c * 2
                 item = self.get_set_item(i, c, index)
 
             text = item.text
@@ -973,11 +1017,11 @@ class _SearchParser(Generic[AnyStr]):
             if that == ']':
                 # A trailing `-` is a literal.
                 parts.extend((text, '-'))
-                return ''.join(parts), None
+                return self.join_set_members(parts), None
             if that == '-':
                 # `X--` is a difference, not a range.
                 parts.append(text)
-                return ''.join(parts), '--'
+                return self.join_set_members(parts, '--'), '--'
             end = self.get_set_item(i, that, index2)
             if item.is_prop or end.is_prop:
                 raise PatternError(f'bad character range {item.raw}-{end.raw} at position {item.pos}')
@@ -985,8 +1029,8 @@ class _SearchParser(Generic[AnyStr]):
                 parts.append(f'{text}-{end.text}')
             else:
                 end_text = self.get_named_byte_range(item.raw, end.raw, item.value, end.value, item.pos)
-                if end_text is not None:
-                    parts.append(f'{text}-{end_text}')
+                # A range entirely beyond the byte range matches nothing.
+                parts.append('' if end_text is None else f'{text}-{end_text}')
 
     def get_posix_set_item(self, i: _util.StringIter, index: int) -> _SetItem | None:
         """Get a POSIX class after an opening `[` within a character set, or `None` if it isn't one."""
