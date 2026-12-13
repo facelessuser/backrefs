@@ -3,7 +3,7 @@ icon: lucide/scroll-text
 ---
 # Changelog
 
-## Unreleased
+## 8.3.2
 
 -   **FIX**: `bre`: Fix negated character sets containing negated Unicode properties or POSIX classes (such as
     `[^A\P{Lu}]+` or `[^\P{Lu}\P{ASCII}]*`) so quantifiers apply to the whole set rather than only its final class.
