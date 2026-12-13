@@ -74,11 +74,12 @@ def _cached_search_compile(
     pattern: AnyStr,
     re_verbose: bool,
     re_unicode: bool,
+    re_ignorecase: bool,
     pattern_type: type[AnyStr]
 ) -> AnyStr:
     """Cached search compile."""
 
-    return _bre_parse._SearchParser(pattern, re_verbose, re_unicode).parse()
+    return _bre_parse._SearchParser(pattern, re_verbose, re_unicode, re_ignorecase).parse()
 
 
 @_lru_cache(maxsize=_MAXCACHE)
@@ -144,12 +145,13 @@ def _apply_search_backrefs(
             re_unicode = False
         elif bool(UNICODE & flags):
             re_unicode = True
+        re_ignorecase = bool(IGNORECASE & flags)
         if not (flags & DEBUG):
             p = _cached_search_compile(
-                pattern, re_verbose, re_unicode, type(pattern)
+                pattern, re_verbose, re_unicode, re_ignorecase, type(pattern)
             )  # type: AnyStr | Pattern[AnyStr]
         else:  # pragma: no cover
-            p = _bre_parse._SearchParser(pattern, re_verbose, re_unicode).parse()
+            p = _bre_parse._SearchParser(pattern, re_verbose, re_unicode, re_ignorecase).parse()
     elif isinstance(pattern, Bre):
         if flags:
             raise ValueError("Cannot process flags argument with a compiled pattern")

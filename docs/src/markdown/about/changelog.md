@@ -7,6 +7,13 @@ icon: lucide/scroll-text
 
 -   **FIX**: `bre`: Fix negated character sets containing negated Unicode properties or POSIX classes (such as
     `[^A\P{Lu}]+` or `[^\P{Lu}\P{ASCII}]*`) so quantifiers apply to the whole set rather than only its final class.
+-   **FIX**: `bre`: Fix a short octal escape in a character set merging with the digits that follow it when what is
+    between them matches nothing (`[\10\P{ASCII}1]`), or when a property that starts with digits follows it
+    (`[\10\p{Nd}]`).
+-   **FIX**: `bre`: Fix a literal `-` in a byte string character set forming a range when it follows a range of named
+    characters beyond the byte range (`[-\N{SNOWMAN}-\N{SNOWFLAKE}-Z]`).
+-   **FIX**: `bre`: Character sets that contain negated properties and other members are now usually a single set when
+    not using `IGNORECASE`, which is much faster to match when repeated.
 
 ## 8.3.1
 

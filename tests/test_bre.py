@@ -604,6 +604,87 @@ class TestSearchTemplate(unittest.TestCase):
                 bre.compile_search(bad_octal)
             self.assertEqual(ctx.exception.pos, 3)
 
+    def test_negated_property_set_ignorecase_scope(self):
+        """Sets with negated properties are only split up where they need to be."""
+
+        # A single set when case matters, including when it is turned back on in a scope.
+        for pattern, flags in (
+            (r'[^A\P{Lu}]', 0),
+            (r'[a\P{Lu}]', 0),
+            (r'[^\P{Lu}\P{ASCII}]', 0),
+            (r'[^A[:^upper:]]', 0),
+            (rb'[^A\P{Lu}]', 0),
+            (r'[^A\P{Lu}]', re.ASCII),
+        ):
+            text = bre.compile_search(pattern, flags).pattern
+            self.assertNotIn(b'(?' if isinstance(text, bytes) else '(?', text, pattern)
+
+        # The same pattern with different flags is not shared in the cache.
+        self.assertIsNotNone(bre.fullmatch(r'[a\P{Lu}]', 'b'))
+        self.assertIsNone(bre.fullmatch(r'[a\P{Lu}]', 'b', re.IGNORECASE))
+        self.assertIsNotNone(bre.fullmatch(r'[a\P{Lu}]', 'b'))
+
+        # `b` only matches when case matters.
+        for pattern, flags, expected in (
+            (r'(?i)[a\P{Lu}]', 0, False),
+            (r'(?i:[a\P{Lu}])', 0, False),
+            (r'(?i:(?:[a\P{Lu}]))', 0, False),
+            (r'(?-i:[a\P{Lu}])', re.IGNORECASE, True),
+            (r'(?i)(?-i:[a\P{Lu}])', 0, True),
+            (r'(?s-i:[a\P{Lu}])', re.IGNORECASE, True),
+            (r'(?-i:(?i:[a\P{Lu}]))', re.IGNORECASE, False),
+            # Restored after the scope
+            (r'(?i:x)?[a\P{Lu}]', 0, True),
+            (r'(?-i:x)?[a\P{Lu}]', re.IGNORECASE, False),
+        ):
+            self.assertEqual(bre.fullmatch(pattern, 'b', flags) is not None, expected, (pattern, flags))
+
+        # Quantifiers apply to the whole set when it is split up.
+        for pattern, text, expected in (
+            (r'[^a\P{Lu}]+', 'BcAb', 'Bc'),
+            (r'[^a\P{Lu}]{0,2}', 'a', ''),
+            (r'[^a\P{Lu}]++', 'BcAb', 'Bc'),
+            (r'[^\P{Lu}\P{ASCII}]+', 'Bc1', 'Bc'),
+            (r'[^\P{Lu}\P{ASCII}]*', '1', ''),
+            (r'[^a\P{Lu}\P{ASCII}]*', 'A', ''),
+            (rb'[^a\P{Lu}]+', b'BcAb', b'Bc'),
+        ):
+            self.assertEqual(bre.match(pattern, text, re.IGNORECASE).group(0), expected, pattern)
+
+        # Members that can't be resolved to specific characters, or that should be left to Re, are split up.
+        self.assertIn('(?', bre.compile_search(r'[^\d\P{Nd}]').pattern)
+        self.assertIsNone(bre.search(r'[^\d\P{Nd}]', '1a'))
+        self.assertEqual(bre.match(r'[^\W\P{Lu}]+', 'ABa').group(0), 'AB')
+        self.assertIn('(?', bre.compile_search(r'[^A[\P{Lu}]').pattern)
+        self.assertEqual(bre.match(r'[^A[\P{Lu}]+', 'BCA').group(0), 'BC')
+        for pattern in (r'[^b-a\P{Lu}]', r'[^\400\P{Lu}]', r'[^\y\P{Lu}]', r'[^\U00110000\P{Lu}]'):
+            with self.assertRaises(re.error):
+                bre.compile_search(pattern)
+
+        # Every form of member that can be resolved
+        for member, removed in (
+            ('C', 'C'), ('C-E', 'CDE'), (r'\x43', 'C'), (r'\u0043-\U00000045', 'CDE'), (r'\103', 'C'),
+            (r'\103-E', 'CDE'), ('C-', 'C'), ('-C', 'C'), ('D-EC-D', 'CDE'), (r'\n\b\]\\\-C', 'C'),
+            (r'\N{LATIN CAPITAL LETTER C}', 'C'), (r'\p{ASCII_Hex_Digit}', 'ABCDEF'), ('A-Z', 'ABCDEFG'), ('é', '')
+        ):
+            kept = [c for c in 'ABCDEFG' if c not in removed]
+            p = bre.compile_search(fr'[^{member}\P{{Lu}}]')
+            self.assertNotIn('(?', p.pattern, member)
+            self.assertEqual([c for c in 'ABCDEFGa1-]\n' if p.fullmatch(c)], kept, member)
+            p = bre.compile_search(fr'[{member}\P{{Lu}}]')
+            self.assertEqual([c for c in 'ABCDEFGa1' if not p.fullmatch(c)], kept, member)
+
+        # Nothing is left
+        self.assertIsNone(bre.search(r'[^\P{Lu}\P{Ll}]', 'Aa1'))
+        self.assertEqual(bre.fullmatch(r'[\P{Lu}\P{Ll}]+', 'Aa1').group(0), 'Aa1')
+        self.assertEqual(bre.fullmatch(rb'[\P{Lu}\P{Ll}]+', b'Aa\xff').group(0), b'Aa\xff')
+
+        # A property that matches everything has an inverse that matches nothing.
+        self.assertIsNone(bre.search(r'[\P{Any}]', 'a^'))
+        self.assertIsNotNone(bre.fullmatch(r'[^\P{Any}]', 'a'))
+        self.assertIsNotNone(bre.fullmatch(r'[\P{Any}^a]', '^'))
+        self.assertIsNone(bre.fullmatch(r'[\P{Any}^a]', 'b'))
+
     def test_binary_property_false_value(self):
         """A binary property with a false value is the set of characters with that value, not a negation."""
 

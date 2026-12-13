@@ -8,6 +8,7 @@ from __future__ import annotations
 import re as _re
 import re._parser as _parser  # type: ignore[import]
 import copyreg as _copyreg
+from functools import lru_cache as _lru_cache
 from . import util as _util
 from .util import PatternError
 from . import uniprops as _uniprops
@@ -35,6 +36,15 @@ _PROPERTY = _WORD | _DIGIT | _PROPERTY_STRIP | frozenset(('.',))
 _SCOPED_FLAGS = frozenset(('a', 'i', 'L', 'm', 'u', 's', 'x'))
 _SCOPED_INV_FLAGS = frozenset(('i', 'm', 's', 'x'))
 _SCOPED_END = frozenset((':', ')'))
+_SET_ESCAPES = {'a': 7, 'b': 8, 't': 9, 'n': 10, 'v': 11, 'f': 12, 'r': 13}
+_SET_CHAR = (
+    r'[^\\]|\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[0-3][0-7]{2}|[0-7]{1,2}(?![0-7])|'
+    r'[abtnvfr]|[^a-zA-Z0-9])'
+)
+# A character or range in a character set
+_RE_SET_MEMBER = _re.compile(fr'({_SET_CHAR})(?:-({_SET_CHAR}))?', _re.DOTALL)
+# Set operators, and nested sets, that Re either supports or warns about
+_RE_SET_OPERATOR = _re.compile(r'\[|--|&&|\|\||~~')
 
 _CURLY_BRACKETS_ORD = frozenset((0x7b, 0x7d))
 
@@ -64,6 +74,116 @@ _BACK_SLASH_TRANSLATION = {
 _FMT_CONV_TYPE = ('a', 'r', 's')
 
 
+def _set_ranges(text: str) -> list[tuple[int, int]] | None:
+    r"""
+    Get the sorted, non-overlapping ranges of code points in the contents of a character set.
+
+    Returns `None` if there is anything that can't be resolved to specific characters, such as `\w`,
+    or that should be left to Re, such as errors and set operators.
+    """
+
+    if _RE_SET_OPERATOR.search(text):
+        return None
+
+    ranges = []
+    pos = 0
+    end = len(text)
+    while pos < end:
+        m = _RE_SET_MEMBER.match(text, pos)
+        if m is None:
+            return None
+        pos = m.end()
+        first, last = m.groups()
+        low = ord(first) if len(first) == 1 else _escape_value(first)
+        high = low if last is None else (ord(last) if len(last) == 1 else _escape_value(last))
+        if high < low or high > 0x10FFFF:
+            return None
+        ranges.append((low, high))
+
+    ranges.sort()
+    merged = []  # type: list[tuple[int, int]]
+    for low, high in ranges:
+        if merged and low <= merged[-1][1] + 1:
+            if high > merged[-1][1]:
+                merged[-1] = (merged[-1][0], high)
+        else:
+            merged.append((low, high))
+    return merged
+
+
+@_lru_cache(maxsize=32)
+def _property_ranges(text: str) -> list[tuple[int, int]] | None:
+    """Get the ranges of a property's characters, which are cached as properties can have many ranges."""
+
+    return _set_ranges(text)
+
+
+def _escape_value(text: str) -> int:
+    """Get the code point of an escape matched by `_RE_SET_MEMBER`."""
+
+    c = text[1]
+    if c in 'xuU':
+        return int(text[2:], 16)
+    if c in _OCTAL:
+        return int(text[1:], 8)
+    return _SET_ESCAPES.get(c, ord(c))
+
+
+def _subtract_set(sets: list[str], members: str) -> list[tuple[int, int]] | None:
+    """Get the ranges that are in all of `sets`, but not in `members`, or `None` if they can't be calculated."""
+
+    removed = _set_ranges(members)
+    if removed is None:
+        return None
+    result = None  # type: list[tuple[int, int]] | None
+    for text in sets:
+        ranges = _property_ranges(text)
+        if ranges is None:
+            return None
+        result = ranges if result is None else _intersect(result, ranges)
+
+    # Intersect with everything outside of `members`.
+    kept = []
+    start = 0
+    for low, high in removed:
+        if low > start:
+            kept.append((start, low - 1))
+        start = high + 1
+    if start <= 0x10FFFF:
+        kept.append((start, 0x10FFFF))
+    return _intersect(result or [], kept)
+
+
+def _intersect(a: list[tuple[int, int]], b: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """Get the intersection of two lists of sorted ranges."""
+
+    result = []
+    i = j = 0
+    while i < len(a) and j < len(b):
+        low = max(a[i][0], b[j][0])
+        high = min(a[i][1], b[j][1])
+        if low <= high:
+            result.append((low, high))
+        if a[i][1] < b[j][1]:
+            i += 1
+        else:
+            j += 1
+    return result
+
+
+def _format_ranges(ranges: list[tuple[int, int]]) -> str:
+    """Format ranges as the contents of a character set."""
+
+    text = []
+    for low, high in ranges:
+        # Use octal escapes for ASCII so that nothing has a special meaning.
+        text.append(chr(low) if low > 0x7F else f'\\{low:03o}')
+        if high > low:
+            text.append('-')
+            text.append(chr(high) if high > 0x7F else f'\\{high:03o}')
+    return ''.join(text)
+
+
 class _SearchParser(Generic[AnyStr]):
     """Search Template."""
 
@@ -76,13 +196,20 @@ class _SearchParser(Generic[AnyStr]):
 
     verbose: bool
     unicode: bool
+    ignorecase: bool
     named_unicode: tuple[str, int]
     negated_members: list[str]
     ascii: bool  # noqa: A003
     is_bytes: bool
     search: AnyStr
 
-    def __init__(self, search: AnyStr, re_verbose: bool = False, re_unicode: bool | None = None) -> None:
+    def __init__(
+        self,
+        search: AnyStr,
+        re_verbose: bool = False,
+        re_unicode: bool | None = None,
+        re_ignorecase: bool = False
+    ) -> None:
         """Initialize."""
 
         if isinstance(search, bytes):
@@ -97,6 +224,7 @@ class _SearchParser(Generic[AnyStr]):
         self.search = search
         self.re_verbose = re_verbose
         self.re_unicode = re_unicode
+        self.re_ignorecase = re_ignorecase
 
     def process_quotes(self, text: str) -> str:
         """Process quotes."""
@@ -331,6 +459,10 @@ class _SearchParser(Generic[AnyStr]):
             self.verbose = False
         elif 'x' in enable and not self.verbose:
             self.verbose = True
+        if 'i' in disable and self.ignorecase:
+            self.ignorecase = False
+        elif 'i' in enable and not self.ignorecase:
+            self.ignorecase = True
 
     def get_flags(self, i: _util.StringIter) -> tuple[str | None, bool]:
         """
@@ -388,6 +520,7 @@ class _SearchParser(Generic[AnyStr]):
 
         verbose = self.verbose
         unicode_flag = self.unicode
+        ignorecase = self.ignorecase
         pos = i.index - 1
 
         # (?flags:pattern) or (?flags)
@@ -415,6 +548,7 @@ class _SearchParser(Generic[AnyStr]):
         # Restore flags after group
         self.verbose = verbose
         self.unicode = unicode_flag
+        self.ignorecase = ignorecase
 
         current.append(t)
         return current
@@ -598,12 +732,24 @@ class _SearchParser(Generic[AnyStr]):
         (`[^...]`), as a set of the characters outside the property would also match the other case of the
         characters in it. A set can't contain a negated set, so each part of the set is matched separately:
         `[R\P{A}\P{B}]` becomes `(?:[R]|[^A]|[^B])`, and `[^R\P{A}\P{B}]` becomes `(?:(?![R])(?=[A])[B])`.
+
+        When case matters, the characters in `A` and `B` that are not in `R` can be calculated instead. They are
+        what `[^R\P{A}\P{B}]` matches, and what `[R\P{A}\P{B}]` doesn't. Re can repeat a single set much faster
+        than a group.
         """
 
         members = text[2 if negated else 1:-1]
         if members.startswith('^'):
             # A literal `^` after the negating `^` would negate the members' own set.
             members = '\\' + members
+
+        if not self.ignorecase and (members or len(self.negated_members) > 1):
+            ranges = _subtract_set(self.negated_members, members)
+            if ranges is not None:
+                if ranges:
+                    return f"[{'' if negated else '^'}{_format_ranges(ranges)}]"
+                everything = _uniprops.ASCII_RANGE if self.is_bytes else _uniprops.UNICODE_RANGE
+                return f"[{'^' if negated else ''}{everything}]"
 
         if not negated:
             alternatives = [f'[^{m}]' for m in self.negated_members]
@@ -767,6 +913,7 @@ class _SearchParser(Generic[AnyStr]):
 
         self.verbose = bool(self.re_verbose)
         self.unicode = bool(self.re_unicode)
+        self.ignorecase = bool(self.re_ignorecase)
         self.ascii = self.re_unicode is not None and not self.re_unicode
         if not self.unicode and not self.ascii:
             self.unicode = True
