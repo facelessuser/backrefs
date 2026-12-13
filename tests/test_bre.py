@@ -508,6 +508,191 @@ class TestSearchTemplate(unittest.TestCase):
         # Byte strings
         self.assertEqual([c for c in b'Aa1' if bre.fullmatch(rb'[\P{Lu}x]', bytes([c]), re.IGNORECASE)], [ord('1')])
 
+    def test_negated_property_set_quantifiers(self):
+        """Quantifiers apply to the whole negated set when it contains negated properties."""
+
+        # Negated sets with another member and quantifiers
+        self.assertIsNone(bre.fullmatch(r'[^A\P{Lu}]+', 'BAAA'))
+        self.assertEqual(bre.match(r'[^A\P{Lu}]+', 'BAAA').group(0), 'B')
+        self.assertEqual(bre.fullmatch(r'[^A\P{Lu}]+', 'BCD').group(0), 'BCD')
+        self.assertIsNone(bre.fullmatch(r'[^A\P{Lu}]{2}', 'BA'))
+        self.assertEqual(bre.fullmatch(r'[^A\P{Lu}]{2}', 'BC').group(0), 'BC')
+        self.assertEqual(bre.match(r'[^A\P{Lu}]*', 'A').group(0), '')
+        self.assertEqual(bre.match(r'[^A\P{Lu}]?', 'A').group(0), '')
+        self.assertEqual(bre.match(r'[^A\P{Lu}]{0,2}', 'A').group(0), '')
+        self.assertEqual(bre.match(r'[^A\P{Lu}]++', 'BAAA').group(0), 'B')
+        self.assertEqual(bre.match(r'[^A\P{Lu}]*+', 'A').group(0), '')
+        self.assertEqual(bre.match(r'[^A\P{Lu}]??', 'A').group(0), '')
+
+        # Multiple negated properties in a negated set
+        self.assertIsNone(bre.fullmatch(r'[^\P{Lu}\P{ASCII}]+', 'Ba'))
+        self.assertIsNone(bre.fullmatch(r'[^\P{Lu}\P{ASCII}]+', 'B123'))
+        self.assertEqual(bre.fullmatch(r'[^\P{Lu}\P{ASCII}]+', 'BCD').group(0), 'BCD')
+        self.assertEqual(bre.match(r'[^\P{Lu}\P{ASCII}]*', 'a').group(0), '')
+        self.assertIsNone(bre.fullmatch(r'[^A\P{Lu}\P{ASCII}]+', 'BA'))
+        self.assertIsNone(bre.fullmatch(r'[^A\P{Lu}\P{ASCII}]+', 'Ba'))
+        self.assertEqual(bre.fullmatch(r'[^A\P{Lu}\P{ASCII}]+', 'BC').group(0), 'BC')
+        self.assertEqual(bre.match(r'[^A\P{Lu}\P{ASCII}]*', 'A').group(0), '')
+
+        # POSIX negated classes and case-insensitive matching
+        self.assertIsNone(bre.fullmatch(r'[^A[:^upper:]]+', 'BAAA'))
+        self.assertEqual(bre.match(r'[^A[:^upper:]]*', 'A').group(0), '')
+        self.assertIsNone(bre.fullmatch(r'[^a\P{Lu}]+', 'Baaa', re.IGNORECASE))
+        self.assertEqual(bre.fullmatch(r'[^a\P{Lu}]+', 'BbCc', re.IGNORECASE).group(0), 'BbCc')
+        self.assertEqual(bre.match(r'[^a\P{Lu}]*', 'a', re.IGNORECASE).group(0), '')
+        self.assertIsNone(bre.fullmatch(r'(?i:[^a\P{Lu}]+)', 'Baaa'))
+        self.assertEqual(bre.match(r'(?i:[^a\P{Lu}]*)', 'A').group(0), '')
+
+        # Quantified lookbehinds, verbose mode, and single negated property
+        self.assertIsNone(bre.search(r'(?<=[^A\P{Lu}]{2})x', 'BAx'))
+        self.assertEqual(bre.search(r'(?<=[^A\P{Lu}]{2})x', 'BCx').group(0), 'x')
+        self.assertIsNone(bre.fullmatch(r'[^A\P{Lu}] +', 'BAAA', re.VERBOSE))
+        self.assertEqual(bre.fullmatch(r'[^^A\P{Lu}]+', 'BC').group(0), 'BC')
+        self.assertIsNone(bre.fullmatch(r'[^^A\P{Lu}]+', 'B^'))
+        self.assertEqual(bre.fullmatch(r'[^\P{Lu}]+', 'ABC').group(0), 'ABC')
+        self.assertIsNone(bre.fullmatch(r'[^\P{Lu}]+', 'AbC'))
+
+        # Byte strings and capturing group numbering
+        self.assertIsNone(bre.fullmatch(rb'[^A\P{Lu}]+', b'BAAA'))
+        self.assertEqual(bre.match(rb'[^A\P{Lu}]*', b'A').group(0), b'')
+        self.assertIsNone(bre.fullmatch(rb'[^\P{Lu}\P{Hex_Digit}]+', b'BG'))
+        self.assertEqual(bre.fullmatch(rb'[^\P{Lu}\P{Hex_Digit}]+', b'BF').group(0), b'BF')
+        self.assertEqual(bre.match(rb'[^\P{Lu}\P{Hex_Digit}]*', b'G').group(0), b'')
+        self.assertEqual(bre.fullmatch(r'(a)[^A\P{Lu}]+(b)', 'aBCb').groups(), ('a', 'b'))
+
+        # Short octal escapes separated by a property do not merge with following digits
+        self.assertEqual(bre.fullmatch(r'[^\10\P{ASCII}1]+', 'BA').group(0), 'BA')
+        self.assertIsNone(bre.fullmatch(r'[^\10\P{ASCII}1]+', 'B\x08'))
+        self.assertIsNone(bre.fullmatch(r'[^\10\P{ASCII}1]+', 'B1'))
+        self.assertEqual(bre.fullmatch(rb'[^\10\P{ASCII}1]+', b'BA').group(0), b'BA')
+        self.assertIsNone(bre.fullmatch(rb'[^\10\P{ASCII}1]+', b'B\x08'))
+        self.assertIsNone(bre.fullmatch(rb'[^\10\P{ASCII}1]+', b'B1'))
+        self.assertEqual(bre.fullmatch(rb'[^\10\P{ASCII}\N{SNOWMAN}-\N{SNOWFLAKE}1]+', b'BA').group(0), b'BA')
+        self.assertIsNone(bre.fullmatch(rb'[^\10\P{ASCII}\N{SNOWMAN}-\N{SNOWFLAKE}1]+', b'B\x08'))
+        self.assertIsNone(bre.fullmatch(rb'[^\10\P{ASCII}\N{SNOWMAN}-\N{SNOWFLAKE}1]+', b'B1'))
+        self.assertEqual(bre.fullmatch(rb'[^\10\P{ASCII}\N{SNOWMAN}-\N{SNOWFLAKE}-1]+', b'B0').group(0), b'B0')
+        self.assertIsNone(bre.fullmatch(rb'[^\10\P{ASCII}\N{SNOWMAN}-\N{SNOWFLAKE}-1]+', b'B-'))
+        self.assertIsNone(bre.fullmatch(rb'[^\10\P{ASCII}\N{SNOWMAN}-\N{SNOWFLAKE}-1]+', b'B1'))
+        self.assertIsNone(bre.fullmatch(rb'[^\10\P{ASCII}\N{SNOWMAN}-\N{SNOWFLAKE}-1]+', b'B\x08'))
+        self.assertEqual(bre.fullmatch(rb'[^A\P{ASCII}\N{SNOWMAN}-\N{SNOWFLAKE}-Z]+', b'0B').group(0), b'0B')
+        self.assertIsNone(bre.fullmatch(rb'[^A\P{ASCII}\N{SNOWMAN}-\N{SNOWFLAKE}-Z]+', b'0-'))
+        self.assertIsNone(bre.fullmatch(rb'[^A\P{ASCII}\N{SNOWMAN}-\N{SNOWFLAKE}-Z]+', b'0A'))
+        self.assertIsNone(bre.fullmatch(rb'[^A\P{ASCII}\N{SNOWMAN}-\N{SNOWFLAKE}-Z]+', b'0Z'))
+        self.assertIsNone(bre.fullmatch(rb'[-\N{SNOWMAN}-\N{SNOWFLAKE}-Z]', b'0'))
+        self.assertIsNotNone(bre.fullmatch(rb'[-\N{SNOWMAN}-\N{SNOWFLAKE}-Z]', b'-'))
+        self.assertIsNotNone(bre.fullmatch(rb'[-\N{SNOWMAN}-\N{SNOWFLAKE}--Z]', b'0'))
+        self.assertIsNotNone(bre.fullmatch(rb'[-\N{SNOWMAN}-\N{SNOWFLAKE}--Z]', b'-'))
+        self.assertEqual(bre.fullmatch(r'[^\0\P{ASCII}7]+', 'B\x07').group(0), 'B\x07')
+        self.assertIsNone(bre.fullmatch(r'[^\0\P{ASCII}7]+', 'B\x00'))
+        self.assertIsNone(bre.fullmatch(r'[^\0\P{ASCII}7]+', 'B7'))
+        self.assertEqual(bre.fullmatch(r'[^\10[:^ascii:]1]+', 'BA').group(0), 'BA')
+        self.assertIsNone(bre.fullmatch(r'[\10\P{ASCII}1]', 'A'))
+        self.assertIsNotNone(bre.fullmatch(r'[\10\P{ASCII}1]', '\x08'))
+        self.assertIsNotNone(bre.fullmatch(r'[\10\P{ASCII}1]', '1'))
+        self.assertIsNotNone(bre.fullmatch(r'[\10\p{Nd}]', '\x08'))
+        self.assertIsNotNone(bre.fullmatch(r'[\10\p{Nd}]', '0'))
+        self.assertIsNone(bre.fullmatch(r'[\10\p{Nd}]', '@'))
+
+        # Ordinary character classes keep original short octal diagnostics intact
+        for bad_range in (r'[\7-\0]', rb'[\7-\0]'):
+            with self.assertRaises(re.error) as ctx:
+                bre.compile_search(bad_range)
+            self.assertEqual(ctx.exception.pos, 1)
+            self.assertIn(r'\7-\0', str(ctx.exception))
+        for bad_octal in (r'[\0\400]', rb'[\0\400]'):
+            with self.assertRaises(re.error) as ctx:
+                bre.compile_search(bad_octal)
+            self.assertEqual(ctx.exception.pos, 3)
+
+    def test_negated_property_set_ignorecase_scope(self):
+        """Sets with negated properties are only split up where they need to be."""
+
+        # A single set when case matters, including when it is turned back on in a scope.
+        for pattern, flags in (
+            (r'[^A\P{Lu}]', 0),
+            (r'[a\P{Lu}]', 0),
+            (r'[^\P{Lu}\P{ASCII}]', 0),
+            (r'[^A[:^upper:]]', 0),
+            (rb'[^A\P{Lu}]', 0),
+            (r'[^A\P{Lu}]', re.ASCII),
+        ):
+            text = bre.compile_search(pattern, flags).pattern
+            self.assertNotIn(b'(?' if isinstance(text, bytes) else '(?', text, pattern)
+
+        # The same pattern with different flags is not shared in the cache.
+        self.assertIsNotNone(bre.fullmatch(r'[a\P{Lu}]', 'b'))
+        self.assertIsNone(bre.fullmatch(r'[a\P{Lu}]', 'b', re.IGNORECASE))
+        self.assertIsNotNone(bre.fullmatch(r'[a\P{Lu}]', 'b'))
+
+        # `b` only matches when case matters.
+        for pattern, flags, expected in (
+            (r'(?i)[a\P{Lu}]', 0, False),
+            (r'(?i:[a\P{Lu}])', 0, False),
+            (r'(?i:(?:[a\P{Lu}]))', 0, False),
+            (r'(?-i:[a\P{Lu}])', re.IGNORECASE, True),
+            (r'(?i)(?-i:[a\P{Lu}])', 0, True),
+            (r'(?s-i:[a\P{Lu}])', re.IGNORECASE, True),
+            (r'(?-i:(?i:[a\P{Lu}]))', re.IGNORECASE, False),
+            # Restored after the scope
+            (r'(?i:x)?[a\P{Lu}]', 0, True),
+            (r'(?-i:x)?[a\P{Lu}]', re.IGNORECASE, False),
+        ):
+            self.assertEqual(bre.fullmatch(pattern, 'b', flags) is not None, expected, (pattern, flags))
+
+        # Quantifiers apply to the whole set when it is split up.
+        for pattern, text, expected in (
+            (r'[^a\P{Lu}]+', 'BcAb', 'Bc'),
+            (r'[^a\P{Lu}]{0,2}', 'a', ''),
+            (r'[^a\P{Lu}]++', 'BcAb', 'Bc'),
+            (r'[^\P{Lu}\P{ASCII}]+', 'Bc1', 'Bc'),
+            (r'[^\P{Lu}\P{ASCII}]*', '1', ''),
+            (r'[^a\P{Lu}\P{ASCII}]*', 'A', ''),
+            (rb'[^a\P{Lu}]+', b'BcAb', b'Bc'),
+        ):
+            self.assertEqual(bre.match(pattern, text, re.IGNORECASE).group(0), expected, pattern)
+
+        # Members that can't be resolved to specific characters, or that should be left to Re, are split up.
+        self.assertIn('(?', bre.compile_search(r'[^\d\P{Nd}]').pattern)
+        self.assertIsNone(bre.search(r'[^\d\P{Nd}]', '1a'))
+        self.assertEqual(bre.match(r'[^\W\P{Lu}]+', 'ABa').group(0), 'AB')
+        self.assertIn('(?', bre.compile_search(r'[^A[\P{Lu}]').pattern)
+        self.assertIn('(?', bre.compile_search(r'[^\&&\P{Po}]').pattern)
+        self.assertEqual(bre.match(r'[^\&&\P{Po}]+', '!?&').group(0), '!?')
+        self.assertEqual(bre.match(r'[^A[\P{Lu}]+', 'BCA').group(0), 'BC')
+        for pattern in (r'[^b-a\P{Lu}]', r'[^\400\P{Lu}]', r'[^\y\P{Lu}]', r'[^\U00110000\P{Lu}]'):
+            with self.assertRaises(re.error):
+                bre.compile_search(pattern)
+
+        # Every form of member that can be resolved
+        for member, removed in (
+            ('C', 'C'), ('C-E', 'CDE'), (r'\x43', 'C'), (r'\u0043-\U00000045', 'CDE'), (r'\103', 'C'),
+            (r'\103-E', 'CDE'), ('C-', 'C'), ('-C', 'C'), ('D-EC-D', 'CDE'), (r'\n\b\]\\\-C', 'C'),
+            (r'\N{LATIN CAPITAL LETTER C}', 'C'), (r'\p{ASCII_Hex_Digit}', 'ABCDEF'), ('A-Z', 'ABCDEFG'), ('é', ''),
+            ('C-ED', 'CDE'), (r'C-\U0010ffff', 'CDEFG'), (r'C\[', 'C')
+        ):
+            kept = [c for c in 'ABCDEFG' if c not in removed]
+            p = bre.compile_search(fr'[^{member}\P{{Lu}}]')
+            self.assertNotIn('(?', p.pattern, member)
+            self.assertEqual([c for c in 'ABCDEFGa1-]\n' if p.fullmatch(c)], kept, member)
+            p = bre.compile_search(fr'[{member}\P{{Lu}}]')
+            self.assertEqual([c for c in 'ABCDEFGa1' if not p.fullmatch(c)], kept, member)
+
+        # Properties that contain `[`
+        p = bre.compile_search(r'[^(\P{Ps}]+')
+        self.assertNotIn('(?', p.pattern)
+        self.assertEqual(p.match('[{(').group(0), '[{')
+
+        # Nothing is left
+        self.assertIsNone(bre.search(r'[^\P{Lu}\P{Ll}]', 'Aa1'))
+        self.assertEqual(bre.fullmatch(r'[\P{Lu}\P{Ll}]+', 'Aa1').group(0), 'Aa1')
+        self.assertEqual(bre.fullmatch(rb'[\P{Lu}\P{Ll}]+', b'Aa\xff').group(0), b'Aa\xff')
+
+        # A property that matches everything has an inverse that matches nothing.
+        self.assertIsNone(bre.search(r'[\P{Any}]', 'a^'))
+        self.assertIsNotNone(bre.fullmatch(r'[^\P{Any}]', 'a'))
+        self.assertIsNotNone(bre.fullmatch(r'[\P{Any}^a]', '^'))
+        self.assertIsNone(bre.fullmatch(r'[\P{Any}^a]', 'b'))
+
     def test_binary_property_false_value(self):
         """A binary property with a false value is the set of characters with that value, not a negation."""
 
