@@ -3,14 +3,10 @@ icon: lucide/scroll-text
 ---
 # Changelog
 
-## 8.3
+## Unreleased
 
 -   **NEW**: `bre`: Add the binary properties `Numeric` and `Printable`, which follow Python's `str.isnumeric()` and
     `str.isprintable()`, as the properties of the same names in Python 3.16+ Re do.
--   **NEW**: `bre`: Add the binary properties `Any`, `Assigned`, and `ASCII`, which UTS \#18 requires but the Unicode
-    Character Database does not define. `ASCII` was previously only available as an alias of the `Basic_Latin` block.
--   **NEW**: `bre`: Allow an initial `Is` on General Category values (`\p{IsLu}` or `\p{gc=IsLu}`) and on property names
-    (`\p{IsGC=Lu}` or `\p{IsAlphabetic=Yes}`), as Unicode allows, per UAX \#44.
 -   **NEW**: `bre`: Support Unicode properties and POSIX classes in Python 3.16+ character set operations
     (`[A--B]`, `[A&&B]`, and `[A||B]`) and nested sets.
 -   **NEW**: `bre`: On Python 3.16+, a range in a character set that starts or ends with a Unicode property or POSIX
@@ -19,6 +15,27 @@ icon: lucide/scroll-text
     converted to the syntax Re accepts (`\p{Uppercase_Letter}` is passed as `\p{Lu}`), and Re's rules apply. POSIX
     classes and other syntax Backrefs adds are still handled by Backrefs. Without the flag, Backrefs handles all
     properties as before.
+-   **FIX**: `bre`: Fix negated character sets containing negated Unicode properties or POSIX classes (such as
+    `[^A\P{Lu}]+` or `[^\P{Lu}\P{ASCII}]*`) so quantifiers apply to the whole set rather than only its final class.
+-   **FIX**: `bre`: Fix a short octal escape in a character set merging with the digits that follow it when what is
+    between them matches nothing (`[\10\P{ASCII}1]`), or when a property that starts with digits follows it
+    (`[\10\p{Nd}]`).
+-   **FIX**: `bre`: Fix a literal `-` in a byte string character set forming a range when it follows a range of named
+    characters beyond the byte range (`[-\N{SNOWMAN}-\N{SNOWFLAKE}-Z]`).
+-   **FIX**: `bre`: Character sets that contain negated properties and other members are now usually a single set when
+    not using `IGNORECASE`, which is much faster to match when repeated.
+
+## 8.3.1
+
+-   **FIX**: Fix a null escape (`\0` or `\00`) at the end of a replace template being treated as a group reference
+    and raising an error.
+
+## 8.3
+
+-   **NEW**: `bre`: Add the binary properties `Any`, `Assigned`, and `ASCII`, which UTS \#18 requires but the Unicode
+    Character Database does not define. `ASCII` was previously only available as an alias of the `Basic_Latin` block.
+-   **NEW**: `bre`: Allow an initial `Is` on General Category values (`\p{IsLu}` or `\p{gc=IsLu}`) and on property names
+    (`\p{IsGC=Lu}` or `\p{IsAlphabetic=Yes}`), as Unicode allows, per UAX \#44.
 -   **FIX**: `bre`: Fix the inverse of the `No_Block` block property (`\P{No_Block}`) not including the
     Supplementary Private Use Area blocks (`U+F0000` to `U+10FFFF`).
 -   **FIX**: `bre`: Fix negated Unicode properties and POSIX classes (`\P{Lu}`, `\p{^Lu}`, `[[:^upper:]]`) matching
