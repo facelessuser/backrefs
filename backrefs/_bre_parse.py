@@ -9,6 +9,7 @@ import re as _re
 import re._parser as _parser  # type: ignore[import]
 import copyreg as _copyreg
 from functools import lru_cache as _lru_cache
+from itertools import chain as _chain
 from . import util as _util
 from .util import PatternError
 from . import uniprops as _uniprops
@@ -38,13 +39,13 @@ _SCOPED_INV_FLAGS = frozenset(('i', 'm', 's', 'x'))
 _SCOPED_END = frozenset((':', ')'))
 _SET_ESCAPES = {'a': 7, 'b': 8, 't': 9, 'n': 10, 'v': 11, 'f': 12, 'r': 13}
 _SET_CHAR = (
-    r'[^\\]|\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[0-3][0-7]{2}|[0-7]{1,2}(?![0-7])|'
+    r'[^\\\[]|\\(?:x[0-9a-fA-F]{2}|u[0-9a-fA-F]{4}|U[0-9a-fA-F]{8}|[0-3][0-7]{2}|[0-7]{1,2}(?![0-7])|'
     r'[abtnvfr]|[^a-zA-Z0-9])'
 )
-# A character or range in a character set
+# A character or range in a character set, except for an unescaped `[`, which could start a nested set
 _RE_SET_MEMBER = _re.compile(fr'({_SET_CHAR})(?:-({_SET_CHAR}))?', _re.DOTALL)
-# Set operators, and nested sets, that Re either supports or warns about
-_RE_SET_OPERATOR = _re.compile(r'\[|--|&&|\|\||~~')
+# Set operators that Re either supports or warns about
+_RE_SET_OPERATOR = _re.compile(r'--|&&|\|\||~~')
 
 _CURLY_BRACKETS_ORD = frozenset((0x7b, 0x7d))
 
@@ -132,15 +133,15 @@ def _escape_value(text: str) -> int:
 def _subtract_set(sets: list[str], members: str) -> list[tuple[int, int]] | None:
     """Get the ranges that are in all of `sets`, but not in `members`, or `None` if they can't be calculated."""
 
-    removed = _set_ranges(members)
-    if removed is None:
-        return None
-    result = None  # type: list[tuple[int, int]] | None
-    for text in sets:
-        ranges = _property_ranges(text)
+    resolved = []
+    for ranges in _chain((_set_ranges(members),), map(_property_ranges, sets)):
         if ranges is None:
             return None
-        result = ranges if result is None else _intersect(result, ranges)
+        resolved.append(ranges)
+
+    removed, result, *others = resolved
+    for ranges in others:
+        result = _intersect(result, ranges)
 
     # Intersect with everything outside of `members`.
     kept = []
@@ -151,7 +152,7 @@ def _subtract_set(sets: list[str], members: str) -> list[tuple[int, int]] | None
         start = high + 1
     if start <= 0x10FFFF:
         kept.append((start, 0x10FFFF))
-    return _intersect(result or [], kept)
+    return _intersect(result, kept)
 
 
 def _intersect(a: list[tuple[int, int]], b: list[tuple[int, int]]) -> list[tuple[int, int]]:

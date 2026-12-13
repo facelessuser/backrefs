@@ -656,6 +656,8 @@ class TestSearchTemplate(unittest.TestCase):
         self.assertIsNone(bre.search(r'[^\d\P{Nd}]', '1a'))
         self.assertEqual(bre.match(r'[^\W\P{Lu}]+', 'ABa').group(0), 'AB')
         self.assertIn('(?', bre.compile_search(r'[^A[\P{Lu}]').pattern)
+        self.assertIn('(?', bre.compile_search(r'[^\&&\P{Po}]').pattern)
+        self.assertEqual(bre.match(r'[^\&&\P{Po}]+', '!?&').group(0), '!?')
         self.assertEqual(bre.match(r'[^A[\P{Lu}]+', 'BCA').group(0), 'BC')
         for pattern in (r'[^b-a\P{Lu}]', r'[^\400\P{Lu}]', r'[^\y\P{Lu}]', r'[^\U00110000\P{Lu}]'):
             with self.assertRaises(re.error):
@@ -665,7 +667,8 @@ class TestSearchTemplate(unittest.TestCase):
         for member, removed in (
             ('C', 'C'), ('C-E', 'CDE'), (r'\x43', 'C'), (r'\u0043-\U00000045', 'CDE'), (r'\103', 'C'),
             (r'\103-E', 'CDE'), ('C-', 'C'), ('-C', 'C'), ('D-EC-D', 'CDE'), (r'\n\b\]\\\-C', 'C'),
-            (r'\N{LATIN CAPITAL LETTER C}', 'C'), (r'\p{ASCII_Hex_Digit}', 'ABCDEF'), ('A-Z', 'ABCDEFG'), ('é', '')
+            (r'\N{LATIN CAPITAL LETTER C}', 'C'), (r'\p{ASCII_Hex_Digit}', 'ABCDEF'), ('A-Z', 'ABCDEFG'), ('é', ''),
+            ('C-ED', 'CDE'), (r'C-\U0010ffff', 'CDEFG'), (r'C\[', 'C')
         ):
             kept = [c for c in 'ABCDEFG' if c not in removed]
             p = bre.compile_search(fr'[^{member}\P{{Lu}}]')
@@ -673,6 +676,11 @@ class TestSearchTemplate(unittest.TestCase):
             self.assertEqual([c for c in 'ABCDEFGa1-]\n' if p.fullmatch(c)], kept, member)
             p = bre.compile_search(fr'[{member}\P{{Lu}}]')
             self.assertEqual([c for c in 'ABCDEFGa1' if not p.fullmatch(c)], kept, member)
+
+        # Properties that contain `[`
+        p = bre.compile_search(r'[^(\P{Ps}]+')
+        self.assertNotIn('(?', p.pattern)
+        self.assertEqual(p.match('[{(').group(0), '[{')
 
         # Nothing is left
         self.assertIsNone(bre.search(r'[^\P{Lu}\P{Ll}]', 'Aa1'))
