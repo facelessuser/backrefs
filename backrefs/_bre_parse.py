@@ -436,6 +436,9 @@ class _SearchParser(Generic[AnyStr]):
         # The last member's original text, position, and code point if it is a named character
         # beyond the byte range of a byte string.
         start = ('', 0, None)  # type: tuple[str, int, int | None]
+        # Track short (1- or 2-digit) octal escapes that could merge with a following octal
+        # digit if intervening properties or out-of-range byte ranges expand to empty strings.
+        short_octals = []  # type: list[tuple[int, str, bool]]
         self.found_property = False
         self.found_named_unicode = False
         self.negated_members = []
@@ -495,6 +498,8 @@ class _SearchParser(Generic[AnyStr]):
                         digits = self.get_escape_digits(i, t)
                         if digits:
                             current.append(digits)
+                        if t in _OCTAL and len(t) + len(digits) < 3:
+                            short_octals.append((len(current) - (2 if digits else 1), t + digits, bool(digits)))
                         add_member(f'\\{t}{digits}', escape_index, None)
                 elif t == "[" and not found:
                     found = True
@@ -544,6 +549,10 @@ class _SearchParser(Generic[AnyStr]):
                         # Everything before this was a property that resolved to nothing,
                         # so escape `^` to prevent it from being treated as a negation.
                         current.append(_re.escape(t))
+                    elif t == '-' and not current[-1]:
+                        # Prevent a literal `-` after a vanished out-of-range byte range
+                        # from acting as a range operator with an earlier member.
+                        current.append(_re.escape(t))
                     else:
                         current.append(t)
                     add_member(t, i.index - 1, None)
@@ -551,6 +560,16 @@ class _SearchParser(Generic[AnyStr]):
                 t = next(i)
         except StopIteration as e:
             raise PatternError(f"Missing ']', unterminated character set at position {pos}") from e
+
+        # Pad short octal escapes only when the next non-empty chunk starts with an octal digit.
+        for octal_idx, octal_val, octal_has_digits in short_octals:
+            next_idx = octal_idx + (2 if octal_has_digits else 1)
+            while not current[next_idx]:
+                next_idx += 1
+            if current[next_idx][0] in _OCTAL:
+                current[octal_idx] = octal_val.zfill(3)
+                if octal_has_digits:
+                    current[octal_idx + 1] = ''
 
         # Handle properties that return an empty string.
         # This will occur when a property's values exceed
@@ -578,7 +597,7 @@ class _SearchParser(Generic[AnyStr]):
         Under case-insensitive matching, a negated property must be a negated set of the property's characters
         (`[^...]`), as a set of the characters outside the property would also match the other case of the
         characters in it. A set can't contain a negated set, so each part of the set is matched separately:
-        `[R\P{A}\P{B}]` becomes `(?:[R]|[^A]|[^B])`, and `[^R\P{A}\P{B}]` becomes `(?![R])(?=[A])[B]`.
+        `[R\P{A}\P{B}]` becomes `(?:[R]|[^A]|[^B])`, and `[^R\P{A}\P{B}]` becomes `(?:(?![R])(?=[A])[B])`.
         """
 
         members = text[2 if negated else 1:-1]
@@ -595,7 +614,8 @@ class _SearchParser(Generic[AnyStr]):
         conditions = [f'(?=[{m}])' for m in self.negated_members[:-1]]
         if members:
             conditions.insert(0, f'(?![{members}])')
-        return ''.join(conditions) + f'[{self.negated_members[-1]}]'
+        body = f'[{self.negated_members[-1]}]'
+        return f"(?:{''.join(conditions)}{body})" if conditions else body
 
     def normal(self, t: str, i: _util.StringIter) -> list[str]:
         """Handle normal chars."""

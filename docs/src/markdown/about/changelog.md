@@ -3,6 +3,11 @@ icon: lucide/scroll-text
 ---
 # Changelog
 
+## Unreleased
+
+-   **FIX**: `bre`: Fix negated character sets containing negated Unicode properties or POSIX classes (such as
+    `[^A\P{Lu}]+` or `[^\P{Lu}\P{ASCII}]*`) so quantifiers apply to the whole set rather than only its final class.
+
 ## 8.3.1
 
 -   **FIX**: Fix a null escape (`\0` or `\00`) at the end of a replace template being treated as a group reference
