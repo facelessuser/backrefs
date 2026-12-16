@@ -357,8 +357,12 @@ class _SearchParser(Generic[AnyStr]):
 
         # Ensure when using POSIX form, that any property considered a compatibility property uses the POSIX form.
         # POSIX form is not guaranteed to be different from standard form and sometimes is just an alias for standard.
-        if brackets and p in _COMPATIBILITY_PROPERTIES:
-            p = 'posix' + p
+        # The same goes for the negated form (`[:^name:]`).
+        if brackets:
+            negate = '^' if p.startswith('^') else ''
+            name = p[len(negate):]
+            if name in _COMPATIBILITY_PROPERTIES:
+                p = f'{negate}posix{name}'
 
         return p, v
 
