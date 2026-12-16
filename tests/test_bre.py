@@ -518,6 +518,32 @@ class TestSearchTemplate(unittest.TestCase):
         self.assertTrue(bre.fullmatch(r'\p{ccc=IS}', chr(0x0345)) is not None)
         self.assertTrue(bre.fullmatch(r'\p{dt=Iso}', chr(0xFE80)) is not None)
 
+    def test_cased_letter_ampersand(self):
+        """`L&` is a terse form of `Cased_Letter` (`LC`)."""
+
+        # Uppercase, lowercase, and `titlecase` letters are cased letters, other letters and digits are not.
+        chars = 'Aaǅª1'
+        cased = ['A', 'a', 'ǅ']
+        for pattern, expected in (
+            (r'\p{L&}', cased),
+            (r'\p{l&}', cased),
+            (r'\p{gc=L&}', cased),
+            (r'\p{General_Category: L&}', cased),
+            (r'\p{IsL&}', cased),
+            (r'\p{gc=IsL&}', cased),
+            (r'[x\p{L&}]', cased),
+            (r'[[:L&:]]', cased),
+            (r'\P{L&}', ['ª', '1']),
+            (r'\p{^L&}', ['ª', '1']),
+            (r'[^\p{L&}]', ['ª', '1']),
+        ):
+            p = bre.compile(pattern)
+            self.assertEqual([c for c in chars if p.fullmatch(c)], expected, pattern)
+
+        self.assertEqual(bre.compile(r'\p{L&}').pattern, bre.compile(r'\p{LC}').pattern)
+        self.assertEqual(bre.compile(r'\P{L&}').pattern, bre.compile(r'\P{LC}').pattern)
+        self.assertEqual(bre.compile(rb'\p{L&}').pattern, bre.compile(rb'\p{LC}').pattern)
+
     def test_negated_property_ignorecase(self):
         """Negated properties should not match the other case of characters in the property."""
 

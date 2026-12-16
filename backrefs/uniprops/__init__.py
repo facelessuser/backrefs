@@ -20,6 +20,15 @@ def fmt_string(value: str, is_bytes: bool) -> str:
         return value
 
 
+def _gc_alias(value: str) -> str:
+    """Get the short name the table uses for a General Category value."""
+
+    # `L&` is another name for `LC` (`Cased_Letter`), which is the name the table uses.
+    if value == 'l&':
+        value = 'lc'
+    return alias.unicode_alias['generalcategory'].get(value, value)
+
+
 def get_gc_property(value: str, mode: int = MODE_UNICODE) -> str:
     """Get `GC` property."""
 
@@ -33,7 +42,7 @@ def get_gc_property(value: str, mode: int = MODE_UNICODE) -> str:
     else:
         negate = False
 
-    value = alias.unicode_alias['generalcategory'].get(value, value)
+    value = _gc_alias(value)
     is_binary = mode == MODE_ASCII
 
     length = len(value)
@@ -559,7 +568,7 @@ def _general_category_name(value: str) -> str | None:
 
     from .unidata import generalcategory as prop_table
 
-    name = alias.unicode_alias['generalcategory'].get(value, value)
+    name = _gc_alias(value)
     table = prop_table.unicode_properties
     if len(name) == 1:
         valid = name in table
