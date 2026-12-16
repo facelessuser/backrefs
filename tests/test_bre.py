@@ -521,7 +521,7 @@ class TestSearchTemplate(unittest.TestCase):
     def test_cased_letter_ampersand(self):
         """`L&` is a terse form of `Cased_Letter` (`LC`)."""
 
-        # Uppercase, lowercase, and titlecase letters are cased letters, other letters and digits are not.
+        # Uppercase, lowercase, and `titlecase` letters are cased letters, other letters and digits are not.
         chars = 'Aaǅª1'
         cased = ['A', 'a', 'ǅ']
         for pattern, expected in (
