@@ -10,6 +10,8 @@ icon: lucide/scroll-text
     others use.
 -   **FIX**: Fix `\N{...}` raising a `TypeError` instead of `PatternError` when given the name of a named character
     sequence (`\N{KEYCAP NUMBER SIGN}`), which is not the name of a character and which Re also rejects.
+-   **FIX**: `bre`: Fix `L&`, the terse form of the General Category `Cased_Letter` that is listed beside `LC`, raising
+    a `PatternError` in Unicode properties (`\p{L&}`) instead of matching the same characters as `LC`.
 
 ## 8.3.2
 
