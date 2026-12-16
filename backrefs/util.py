@@ -37,6 +37,18 @@ def unicode_char(name: str) -> str:
     return char
 
 
+def is_name_start(c: str, ascii_only: bool = False) -> bool:
+    """Check if a character can start a group name, which is an identifier as `str.isidentifier` defines it."""
+
+    return c.isidentifier() and (not ascii_only or c.isascii())
+
+
+def is_name_char(c: str, ascii_only: bool = False) -> bool:
+    """Check if a character can follow the start of a group name, which is an identifier."""
+
+    return ('_' + c).isidentifier() and (not ascii_only or c.isascii())
+
+
 class StringIter:
     """Preprocess replace tokens."""
 

@@ -2063,6 +2063,22 @@ class TestReplaceTemplate(unittest.TestCase):
             results
         )
 
+    def test_non_ascii_group_names(self):
+        """Group names in replace templates are identifiers, which are not limited to ASCII, as in Re."""
+
+        pattern = re.compile(r'(?P<café>a)(?P<ñ1>b)')
+        m = pattern.match('ab')
+        self.assertEqual(bre.compile_replace(pattern, r'\g<café>-\g<ñ1>')(m), 'a-b')
+        self.assertEqual(bre.compile_replace(pattern, r'\C\g<café>\E-\c\g<ñ1>')(m), 'A-B')
+        self.assertEqual(bre.compile_replace(pattern, r'{café}-{ñ1}', bre.FORMAT)(m), 'a-b')
+        self.assertEqual(bre.compile_replace(pattern, r'{café[0]}-{ñ1!r}', bre.FORMAT)(m), "a-'b'")
+        self.assertEqual(bre.expand(m, r'\g<ñ1>\g<café>'), 'ba')
+        self.assertEqual(bre.expandf(m, r'{ñ1}{café}'), 'ba')
+        self.assertEqual(
+            bre.sub(r'(?P<Ωmega>a)', r'\g<Ωmega>\g<Ωmega>', 'xa'), re.sub(r'(?P<Ωmega>a)', r'\g<Ωmega>\g<Ωmega>', 'xa')
+        )
+        self.assertEqual(bre.subf(r'(?P<a·>a)', r'{a·}{a·}', 'xa'), 'xaa')
+
     def test_mixed_groups1(self):
         """Test mix of upper and lower case with named groups and a string replace pattern."""
 
@@ -2567,6 +2583,19 @@ class TestExceptions(unittest.TestCase):
         p = bre.compile_search(r'(?P<word>a)(b)')
         with pytest.raises(PatternError):
             bre.compile_replace(p, r'Replace \g<word >')
+
+    def test_bad_char_in_non_ascii_group_name(self):
+        """Test characters that cannot be in an identifier, and non-ASCII names in byte strings, as in Re."""
+
+        p = bre.compile_search(r'(?P<word>a)(b)')
+        for template in (r'\g<·a>', r'\g<a¬>', r'{·a}', r'{a¬}'):
+            with pytest.raises(PatternError):
+                bre.compile_replace(p, template, bre.FORMAT if template.startswith('{') else 0)
+
+        p = bre.compile_search(rb'(?P<word>a)(b)')
+        for template in (b'\\g<\xe9>', b'\\g<word\xe9>', b'{\xe9}'):
+            with pytest.raises(PatternError):
+                bre.compile_replace(p, template, bre.FORMAT if template.startswith(b'{') else 0)
 
     def test_bad_flag(self):
         """Test bad flag."""

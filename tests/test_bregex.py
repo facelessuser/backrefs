@@ -1315,6 +1315,30 @@ class TestReplaceTemplate(unittest.TestCase):
             results
         )
 
+    def test_non_ascii_group_names(self):
+        """Group names in replace templates are identifiers, which are not limited to ASCII, as in Regex."""
+
+        pattern = regex.compile(r'(?P<café>a)(?P<ñ1>b)')
+        m = pattern.match('ab')
+        self.assertEqual(bregex.compile_replace(pattern, r'\g<café>-\g<ñ1>')(m), 'a-b')
+        self.assertEqual(bregex.compile_replace(pattern, r'\C\g<café>\E-\c\g<ñ1>')(m), 'A-B')
+        self.assertEqual(bregex.compile_replace(pattern, r'{café}-{ñ1}', bregex.FORMAT)(m), 'a-b')
+        self.assertEqual(bregex.compile_replace(pattern, r'{café[0]}-{ñ1!r}', bregex.FORMAT)(m), "a-'b'")
+        self.assertEqual(bregex.expand(m, r'\g<ñ1>\g<café>'), 'ba')
+        self.assertEqual(bregex.expandf(m, r'{ñ1}{café}'), 'ba')
+        self.assertEqual(bregex.subf(r'(?P<café>a)', r'{café}', 'xa'), regex.subf(r'(?P<café>a)', r'{café}', 'xa'))
+        self.assertEqual(
+            bregex.sub(r'(?P<Ωmega>a)', r'\g<Ωmega>\g<Ωmega>', 'xa'),
+            regex.sub(r'(?P<Ωmega>a)', r'\g<Ωmega>\g<Ωmega>', 'xa')
+        )
+
+        # Regex also allows them in byte strings
+        self.assertEqual(
+            bregex.sub(b'(?P<\xe9>a)', b'\\g<\xe9>\\g<\xe9>', b'xa'),
+            regex.sub(b'(?P<\xe9>a)', b'\\g<\xe9>\\g<\xe9>', b'xa')
+        )
+        self.assertEqual(bregex.subf(b'(?P<\xe9>a)', b'{\xe9}{\xe9}', b'xa'), b'xaa')
+
     def test_mixed_groups1(self):
         """Test mix of upper and lower case with named groups and a string replace pattern (1)."""
 
@@ -1814,6 +1838,14 @@ class TestExceptions(unittest.TestCase):
         p = bregex.compile_search(r'(?P<word>a)(b)')
         with pytest.raises(PatternError):
             bregex.compile_replace(p, r'Replace \g<word >')
+
+    def test_bad_char_in_non_ascii_group_name(self):
+        """Test characters that cannot be in an identifier."""
+
+        p = bregex.compile_search(r'(?P<word>a)(b)')
+        for template in (r'\g<·a>', r'\g<a¬>', r'{·a}', r'{a¬}'):
+            with pytest.raises(PatternError):
+                bregex.compile_replace(p, template, bregex.FORMAT if template.startswith('{') else 0)
 
     def test_format_existing_group_no_match_with_index(self):
         """Test format group with no match and attempt at indexing."""
