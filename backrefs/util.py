@@ -40,13 +40,13 @@ def unicode_char(name: str) -> str:
 def is_name_start(c: str, ascii_only: bool = False) -> bool:
     """Check if a character can start a group name, which is an identifier as `str.isidentifier` defines it."""
 
-    return c.isidentifier() and (not ascii_only or c.isascii())
+    return (not ascii_only or c.isascii()) and c.isidentifier()
 
 
 def is_name_char(c: str, ascii_only: bool = False) -> bool:
     """Check if a character can follow the start of a group name, which is an identifier."""
 
-    return ('_' + c).isidentifier() and (not ascii_only or c.isascii())
+    return (not ascii_only or c.isascii()) and ('_' + c).isidentifier()
 
 
 class StringIter:

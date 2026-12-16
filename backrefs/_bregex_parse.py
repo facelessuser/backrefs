@@ -600,11 +600,11 @@ class _ReplaceParser(Generic[AnyStr]):
             else:
                 # Field
                 temp = []  # type: list[str]
-                if _util.is_name_start(c):
+                if c in _LETTERS_UNDERSCORE or _util.is_name_start(c):
                     # Handle name
                     temp.append(c)
                     c = self.format_next(i)
-                    while _util.is_name_char(c):
+                    while c in _WORD or _util.is_name_char(c):
                         temp.append(c)
                         c = self.format_next(i)
                 elif c in _DIGIT:
@@ -939,11 +939,11 @@ class _ReplaceParser(Generic[AnyStr]):
                     value.append(c)
                     c = next(i)
                 value.append(c)
-            elif _util.is_name_start(c):
+            elif c in _LETTERS_UNDERSCORE or _util.is_name_start(c):
                 value.append(c)
                 c = next(i)
                 while c != '>':
-                    if not _util.is_name_char(c):
+                    if c not in _WORD and not _util.is_name_char(c):
                         raise PatternError(f"Bad character in group name at {i.index - 1}!")
                     value.append(c)
                     c = next(i)
