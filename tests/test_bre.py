@@ -182,7 +182,7 @@ class TestSearchTemplate(unittest.TestCase):
     def test_inverse_posix_compatibility_property(self):
         """Test that an inverse POSIX class uses the POSIX compatibility form of the class it inverts."""
 
-        # ARABIC-INDIC DIGIT ZERO, FULLWIDTH DIGIT ZERO, and FULLWIDTH LATIN CAPITAL LETTER A
+        # `ARABIC-INDIC DIGIT ZERO`, `FULLWIDTH DIGIT ZERO`, and `FULLWIDTH LATIN CAPITAL LETTER A`
         chars = '0aZ_ $+!\u0660\uff10\uff21'
         for name in ('alnum', 'digit', 'punct', 'xdigit'):
             for flags in (0, re.ASCII):
