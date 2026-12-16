@@ -12,6 +12,9 @@ icon: lucide/scroll-text
     sequence (`\N{KEYCAP NUMBER SIGN}`), which is not the name of a character and which Re also rejects.
 -   **FIX**: `bre`: Fix `L&`, the terse form of the General Category `Cased_Letter` that is listed beside `LC`, raising
     a `PatternError` in Unicode properties (`\p{L&}`) instead of matching the same characters as `LC`.
+-   **FIX**: Fix replace templates raising a `PatternError` for group names that are not ASCII (`\g<café>` or
+    `{café}`), which are valid identifiers that Re and Regex accept. As Re does since Python 3.12, `bre` still requires
+    ASCII group names in byte strings.
 
 ## 8.3.2
 

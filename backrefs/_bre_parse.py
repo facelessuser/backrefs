@@ -995,11 +995,11 @@ class _ReplaceParser(Generic[AnyStr]):
             else:
                 # Field
                 temp = []  # type: list[str]
-                if c in _LETTERS_UNDERSCORE:
-                    # Handle name
+                if c in _LETTERS_UNDERSCORE or _util.is_name_start(c, self.is_bytes):
+                    # Handle name (Re requires ASCII names in byte strings, though Python 3.11 only deprecates others)
                     temp.append(c)
                     c = self.format_next(i)
-                    while c in _WORD:
+                    while c in _WORD or _util.is_name_char(c, self.is_bytes):
                         temp.append(c)
                         c = self.format_next(i)
                 elif c in _DIGIT:
@@ -1334,11 +1334,12 @@ class _ReplaceParser(Generic[AnyStr]):
                     value.append(c)
                     c = next(i)
                 value.append(c)
-            elif c in _LETTERS_UNDERSCORE:
+            elif c in _LETTERS_UNDERSCORE or _util.is_name_start(c, self.is_bytes):
+                # Re requires ASCII names in byte strings, though Python 3.11 only deprecates others
                 value.append(c)
                 c = next(i)
                 while c != '>':
-                    if c not in _WORD:
+                    if c not in _WORD and not _util.is_name_char(c, self.is_bytes):
                         raise PatternError(f"Bad character in group name at {i.index - 1}!")
                     value.append(c)
                     c = next(i)
