@@ -279,6 +279,19 @@ class TestSearchTemplate(unittest.TestCase):
         with pytest.raises(PatternError):
             bre.compile_replace(re.compile(r'(a)'), r'\N{Undefined character}')
 
+    def test_named_sequence(self):
+        """Test that a named character sequence is not accepted as a character name."""
+
+        # `KEYCAP NUMBER SIGN` names the sequence `#\uFE0F\u20E3`, not a character.
+        with pytest.raises(PatternError):
+            bre.compile(r'\N{KEYCAP NUMBER SIGN}')
+
+        with pytest.raises(PatternError):
+            bre.compile(r'[\N{KEYCAP NUMBER SIGN}]')
+
+        with pytest.raises(PatternError):
+            bre.compile(rb'\N{KEYCAP NUMBER SIGN}')
+
     def test_word_boundary(self):
         """Test word boundary."""
 
@@ -1445,6 +1458,22 @@ class TestReplaceTemplate(unittest.TestCase):
 
         with pytest.raises(PatternError):
             bre.sub('test', r'\N{A', 'test')
+
+    def test_named_sequence(self):
+        """Test that a named character sequence is not accepted as a character name."""
+
+        # `KEYCAP NUMBER SIGN` names the sequence `#\uFE0F\u20E3`, not a character.
+        with pytest.raises(PatternError):
+            bre.sub('test', r'\N{KEYCAP NUMBER SIGN}', 'test')
+
+        with pytest.raises(PatternError):
+            bre.sub('test', r'\c\N{KEYCAP NUMBER SIGN}', 'test')
+
+        with pytest.raises(PatternError):
+            bre.subf('test', r'{}\N{KEYCAP NUMBER SIGN}', 'test')
+
+        with pytest.raises(PatternError):
+            bre.subf('test', r'{:\N{KEYCAP NUMBER SIGN}<5}', 'test')
 
     def test_group_failures(self):
         """Test group failures."""
