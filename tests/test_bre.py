@@ -179,6 +179,38 @@ class TestSearchTemplate(unittest.TestCase):
 
         self.assertTrue(bre.compile(r'[[:^xdigit:]]').match('i') is not None)
 
+    def test_inverse_posix_compatibility_property(self):
+        """Test that an inverse POSIX class uses the POSIX compatibility form of the class it inverts."""
+
+        # `ARABIC-INDIC DIGIT ZERO`, `FULLWIDTH DIGIT ZERO`, and `FULLWIDTH LATIN CAPITAL LETTER A`
+        chars = '0aZ_ $+!\u0660\uff10\uff21'
+        for name in ('alnum', 'digit', 'punct', 'xdigit'):
+            for flags in (0, re.ASCII):
+                p1 = bre.compile(f'[[:^{name}:]]', flags)
+                p2 = bre.compile(f'[^[:{name}:]]', flags)
+                self.assertEqual(
+                    [c for c in chars if p1.fullmatch(c)],
+                    [c for c in chars if p2.fullmatch(c)],
+                    (name, flags)
+                )
+
+        self.assertTrue(bre.fullmatch(r'[[:^digit:]]', '\u0660') is not None)
+        self.assertTrue(bre.fullmatch(r'[[:^alnum:]]', '\u0660') is not None)
+        self.assertTrue(bre.fullmatch(r'[[:^xdigit:]]', '\uff21') is not None)
+        self.assertTrue(bre.fullmatch(r'[[:^punct:]]', '$') is None)
+        self.assertTrue(bre.fullmatch(r'[a[:^punct:]]+', 'a+') is None)
+        self.assertTrue(bre.fullmatch(r'[[:^punct=yes:]]', '$') is None)
+        self.assertTrue(bre.fullmatch(r'[[:^digit=no:]]', '0') is not None)
+
+    def test_inverse_posix_compatibility_property_bytes(self):
+        """Test that an inverse POSIX class uses the POSIX compatibility form in a byte string."""
+
+        chars = [bytes([c]) for c in range(0x80)]
+        p1 = bre.compile(rb'[[:^punct:]]')
+        p2 = bre.compile(rb'[^[:punct:]]')
+        self.assertEqual([c for c in chars if p1.fullmatch(c)], [c for c in chars if p2.fullmatch(c)])
+        self.assertTrue(p1.fullmatch(b'$') is None)
+
     def test_posix_property_bad_syntax(self):
         """Test that we ignore an incomplete POSIX syntax."""
 
