@@ -28,9 +28,13 @@ def unicode_char(name: str) -> str:
     """Unicode character by its official name, raising our pattern error when no character has it."""
 
     try:
-        return _unicodedata.lookup(name)
+        char = _unicodedata.lookup(name)
     except KeyError as e:
         raise PatternError(f"Undefined Unicode character name {name!r}!") from e
+    # `lookup` also accepts the names of named character sequences, which are not characters.
+    if len(char) != 1:
+        raise PatternError(f"Undefined Unicode character name {name!r}!")
+    return char
 
 
 class StringIter:

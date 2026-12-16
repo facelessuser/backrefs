@@ -797,6 +797,22 @@ class TestReplaceTemplate(unittest.TestCase):
         with pytest.raises(PatternError):
             bregex.sub('test', r'\N{Undefined character}', 'test')
 
+    def test_named_sequence(self):
+        """Test that a named character sequence is not accepted as a character name."""
+
+        # `KEYCAP NUMBER SIGN` names the sequence `#\uFE0F\u20E3`, not a character.
+        with pytest.raises(PatternError):
+            bregex.sub('test', r'\N{KEYCAP NUMBER SIGN}', 'test')
+
+        with pytest.raises(PatternError):
+            bregex.sub('test', r'\c\N{KEYCAP NUMBER SIGN}', 'test')
+
+        with pytest.raises(PatternError):
+            bregex.subf('test', r'{}\N{KEYCAP NUMBER SIGN}', 'test')
+
+        with pytest.raises(PatternError):
+            bregex.subf('test', r'{:\N{KEYCAP NUMBER SIGN}<5}', 'test')
+
     def test_group_failures(self):
         """Test group failures."""
 

@@ -8,6 +8,8 @@ icon: lucide/scroll-text
 -   **FIX**: `bre`: Fix inverse POSIX classes (`[[:^digit:]]`, `[[:^xdigit:]]`, `[[:^alnum:]]`, and `[[:^punct:]]`)
     using the Unicode standard form of the property instead of the POSIX compatibility form that `[[:digit:]]` and the
     others use.
+-   **FIX**: Fix `\N{...}` raising a `TypeError` instead of `PatternError` when given the name of a named character
+    sequence (`\N{KEYCAP NUMBER SIGN}`), which is not the name of a character and which Re also rejects.
 
 ## 8.3.2
 
