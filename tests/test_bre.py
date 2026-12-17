@@ -182,6 +182,38 @@ class TestSearchTemplate(unittest.TestCase):
 
         self.assertTrue(bre.compile(r'[[:^xdigit:]]').match('i') is not None)
 
+    def test_inverse_posix_compatibility_property(self):
+        """Test that an inverse POSIX class uses the POSIX compatibility form of the class it inverts."""
+
+        # `ARABIC-INDIC DIGIT ZERO`, `FULLWIDTH DIGIT ZERO`, and `FULLWIDTH LATIN CAPITAL LETTER A`
+        chars = '0aZ_ $+!\u0660\uff10\uff21'
+        for name in ('alnum', 'digit', 'punct', 'xdigit'):
+            for flags in (0, re.ASCII):
+                p1 = bre.compile(f'[[:^{name}:]]', flags)
+                p2 = bre.compile(f'[^[:{name}:]]', flags)
+                self.assertEqual(
+                    [c for c in chars if p1.fullmatch(c)],
+                    [c for c in chars if p2.fullmatch(c)],
+                    (name, flags)
+                )
+
+        self.assertTrue(bre.fullmatch(r'[[:^digit:]]', '\u0660') is not None)
+        self.assertTrue(bre.fullmatch(r'[[:^alnum:]]', '\u0660') is not None)
+        self.assertTrue(bre.fullmatch(r'[[:^xdigit:]]', '\uff21') is not None)
+        self.assertTrue(bre.fullmatch(r'[[:^punct:]]', '$') is None)
+        self.assertTrue(bre.fullmatch(r'[a[:^punct:]]+', 'a+') is None)
+        self.assertTrue(bre.fullmatch(r'[[:^punct=yes:]]', '$') is None)
+        self.assertTrue(bre.fullmatch(r'[[:^digit=no:]]', '0') is not None)
+
+    def test_inverse_posix_compatibility_property_bytes(self):
+        """Test that an inverse POSIX class uses the POSIX compatibility form in a byte string."""
+
+        chars = [bytes([c]) for c in range(0x80)]
+        p1 = bre.compile(rb'[[:^punct:]]')
+        p2 = bre.compile(rb'[^[:punct:]]')
+        self.assertEqual([c for c in chars if p1.fullmatch(c)], [c for c in chars if p2.fullmatch(c)])
+        self.assertTrue(p1.fullmatch(b'$') is None)
+
     def test_posix_property_bad_syntax(self):
         """Test that we ignore an incomplete POSIX syntax."""
 
@@ -249,6 +281,19 @@ class TestSearchTemplate(unittest.TestCase):
 
         with pytest.raises(PatternError):
             bre.compile_replace(re.compile(r'(a)'), r'\N{Undefined character}')
+
+    def test_named_sequence(self):
+        """Test that a named character sequence is not accepted as a character name."""
+
+        # `KEYCAP NUMBER SIGN` names the sequence `#\uFE0F\u20E3`, not a character.
+        with pytest.raises(PatternError):
+            bre.compile(r'\N{KEYCAP NUMBER SIGN}')
+
+        with pytest.raises(PatternError):
+            bre.compile(r'[\N{KEYCAP NUMBER SIGN}]')
+
+        with pytest.raises(PatternError):
+            bre.compile(rb'\N{KEYCAP NUMBER SIGN}')
 
     def test_word_boundary(self):
         """Test word boundary."""
@@ -492,6 +537,32 @@ class TestSearchTemplate(unittest.TestCase):
         self.assertTrue(bre.fullmatch(r'\p{lb=IS}', ',') is not None)
         self.assertTrue(bre.fullmatch(r'\p{ccc=IS}', chr(0x0345)) is not None)
         self.assertTrue(bre.fullmatch(r'\p{dt=Iso}', chr(0xFE80)) is not None)
+
+    def test_cased_letter_ampersand(self):
+        """`L&` is a terse form of `Cased_Letter` (`LC`)."""
+
+        # Uppercase, lowercase, and `titlecase` letters are cased letters, other letters and digits are not.
+        chars = 'Aaǅª1'
+        cased = ['A', 'a', 'ǅ']
+        for pattern, expected in (
+            (r'\p{L&}', cased),
+            (r'\p{l&}', cased),
+            (r'\p{gc=L&}', cased),
+            (r'\p{General_Category: L&}', cased),
+            (r'\p{IsL&}', cased),
+            (r'\p{gc=IsL&}', cased),
+            (r'[x\p{L&}]', cased),
+            (r'[[:L&:]]', cased),
+            (r'\P{L&}', ['ª', '1']),
+            (r'\p{^L&}', ['ª', '1']),
+            (r'[^\p{L&}]', ['ª', '1']),
+        ):
+            p = bre.compile(pattern)
+            self.assertEqual([c for c in chars if p.fullmatch(c)], expected, pattern)
+
+        self.assertEqual(bre.compile(r'\p{L&}').pattern, bre.compile(r'\p{LC}').pattern)
+        self.assertEqual(bre.compile(r'\P{L&}').pattern, bre.compile(r'\P{LC}').pattern)
+        self.assertEqual(bre.compile(rb'\p{L&}').pattern, bre.compile(rb'\p{LC}').pattern)
 
     def test_negated_property_ignorecase(self):
         """Negated properties should not match the other case of characters in the property."""
@@ -1743,6 +1814,22 @@ class TestReplaceTemplate(unittest.TestCase):
         with pytest.raises(PatternError):
             bre.sub('test', r'\N{A', 'test')
 
+    def test_named_sequence(self):
+        """Test that a named character sequence is not accepted as a character name."""
+
+        # `KEYCAP NUMBER SIGN` names the sequence `#\uFE0F\u20E3`, not a character.
+        with pytest.raises(PatternError):
+            bre.sub('test', r'\N{KEYCAP NUMBER SIGN}', 'test')
+
+        with pytest.raises(PatternError):
+            bre.sub('test', r'\c\N{KEYCAP NUMBER SIGN}', 'test')
+
+        with pytest.raises(PatternError):
+            bre.subf('test', r'{}\N{KEYCAP NUMBER SIGN}', 'test')
+
+        with pytest.raises(PatternError):
+            bre.subf('test', r'{:\N{KEYCAP NUMBER SIGN}<5}', 'test')
+
     def test_group_failures(self):
         """Test group failures."""
 
@@ -2305,6 +2392,22 @@ class TestReplaceTemplate(unittest.TestCase):
             results
         )
 
+    def test_non_ascii_group_names(self):
+        """Group names in replace templates are identifiers, which are not limited to ASCII, as in Re."""
+
+        pattern = re.compile(r'(?P<café>a)(?P<ñ1>b)')
+        m = pattern.match('ab')
+        self.assertEqual(bre.compile_replace(pattern, r'\g<café>-\g<ñ1>')(m), 'a-b')
+        self.assertEqual(bre.compile_replace(pattern, r'\C\g<café>\E-\c\g<ñ1>')(m), 'A-B')
+        self.assertEqual(bre.compile_replace(pattern, r'{café}-{ñ1}', bre.FORMAT)(m), 'a-b')
+        self.assertEqual(bre.compile_replace(pattern, r'{café[0]}-{ñ1!r}', bre.FORMAT)(m), "a-'b'")
+        self.assertEqual(bre.expand(m, r'\g<ñ1>\g<café>'), 'ba')
+        self.assertEqual(bre.expandf(m, r'{ñ1}{café}'), 'ba')
+        self.assertEqual(
+            bre.sub(r'(?P<Ωmega>a)', r'\g<Ωmega>\g<Ωmega>', 'xa'), re.sub(r'(?P<Ωmega>a)', r'\g<Ωmega>\g<Ωmega>', 'xa')
+        )
+        self.assertEqual(bre.subf(r'(?P<a·>a)', r'{a·}{a·}', 'xa'), 'xaa')
+
     def test_mixed_groups1(self):
         """Test mix of upper and lower case with named groups and a string replace pattern."""
 
@@ -2809,6 +2912,19 @@ class TestExceptions(unittest.TestCase):
         p = bre.compile_search(r'(?P<word>a)(b)')
         with pytest.raises(PatternError):
             bre.compile_replace(p, r'Replace \g<word >')
+
+    def test_bad_char_in_non_ascii_group_name(self):
+        """Test characters that cannot be in an identifier, and non-ASCII names in byte strings, as in Re."""
+
+        p = bre.compile_search(r'(?P<word>a)(b)')
+        for template in (r'\g<·a>', r'\g<a¬>', r'{·a}', r'{a¬}'):
+            with pytest.raises(PatternError):
+                bre.compile_replace(p, template, bre.FORMAT if template.startswith('{') else 0)
+
+        p = bre.compile_search(rb'(?P<word>a)(b)')
+        for template in (b'\\g<\xe9>', b'\\g<word\xe9>', b'{\xe9}'):
+            with pytest.raises(PatternError):
+                bre.compile_replace(p, template, bre.FORMAT if template.startswith(b'{') else 0)
 
     def test_bad_flag(self):
         """Test bad flag."""

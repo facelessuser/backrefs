@@ -15,6 +15,19 @@ icon: lucide/scroll-text
     converted to the syntax Re accepts (`\p{Uppercase_Letter}` is passed as `\p{Lu}`), and Re's rules apply. POSIX
     classes and other syntax Backrefs adds are still handled by Backrefs. Without the flag, Backrefs handles all
     properties as before.
+-   **FIX**: `bre`: Fix inverse POSIX classes (`[[:^digit:]]`, `[[:^xdigit:]]`, `[[:^alnum:]]`, and `[[:^punct:]]`)
+    using the Unicode standard form of the property instead of the POSIX compatibility form that `[[:digit:]]` and the
+    others use.
+-   **FIX**: Fix `\N{...}` raising a `TypeError` instead of `PatternError` when given the name of a named character
+    sequence (`\N{KEYCAP NUMBER SIGN}`), which is not the name of a character and which Re also rejects.
+-   **FIX**: `bre`: Fix `L&`, the terse form of the General Category `Cased_Letter` that is listed beside `LC`, raising
+    a `PatternError` in Unicode properties (`\p{L&}`) instead of matching the same characters as `LC`.
+-   **FIX**: Fix replace templates raising a `PatternError` for group names that are not ASCII (`\g<café>` or
+    `{café}`), which are valid identifiers that Re and Regex accept. As Re does since Python 3.12, `bre` still requires
+    ASCII group names in byte strings.
+
+## 8.3.2
+
 -   **FIX**: `bre`: Fix negated character sets containing negated Unicode properties or POSIX classes (such as
     `[^A\P{Lu}]+` or `[^\P{Lu}\P{ASCII}]*`) so quantifiers apply to the whole set rather than only its final class.
 -   **FIX**: `bre`: Fix a short octal escape in a character set merging with the digits that follow it when what is

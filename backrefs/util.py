@@ -29,9 +29,25 @@ def unicode_char(name: str) -> str:
     """Unicode character by its official name, raising our pattern error when no character has it."""
 
     try:
-        return _unicodedata.lookup(name)
+        char = _unicodedata.lookup(name)
     except KeyError as e:
         raise PatternError(f"Undefined Unicode character name {name!r}!") from e
+    # `lookup` also accepts the names of named character sequences, which are not characters.
+    if len(char) != 1:
+        raise PatternError(f"Undefined Unicode character name {name!r}!")
+    return char
+
+
+def is_name_start(c: str, ascii_only: bool = False) -> bool:
+    """Check if a character can start a group name, which is an identifier as `str.isidentifier` defines it."""
+
+    return (not ascii_only or c.isascii()) and c.isidentifier()
+
+
+def is_name_char(c: str, ascii_only: bool = False) -> bool:
+    """Check if a character can follow the start of a group name, which is an identifier."""
+
+    return (not ascii_only or c.isascii()) and ('_' + c).isidentifier()
 
 
 class StringIter:

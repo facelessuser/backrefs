@@ -33,7 +33,7 @@ _WORD = _LETTERS_UNDERSCORE | _DIGIT
 _STANDARD_ESCAPES = frozenset(('a', 'b', 'f', 'n', 'r', 't', 'v'))
 _CURLY_BRACKETS = frozenset(('{', '}'))
 _PROPERTY_STRIP = frozenset((' ', '-', '_'))
-_PROPERTY = _WORD | _DIGIT | _PROPERTY_STRIP | frozenset(('.',))
+_PROPERTY = _WORD | _DIGIT | _PROPERTY_STRIP | frozenset(('.', '&'))
 _SCOPED_FLAGS = frozenset(('a', 'i', 'L', 'm', 'u', 's', 'x'))
 _SCOPED_INV_FLAGS = frozenset(('i', 'm', 's', 'x'))
 _SCOPED_END = frozenset((':', ')'))
@@ -405,8 +405,12 @@ class _SearchParser(Generic[AnyStr]):
 
         # Ensure when using POSIX form, that any property considered a compatibility property uses the POSIX form.
         # POSIX form is not guaranteed to be different from standard form and sometimes is just an alias for standard.
-        if brackets and p in _COMPATIBILITY_PROPERTIES:
-            p = 'posix' + p
+        # The same goes for the negated form (`[:^name:]`).
+        if brackets:
+            negate = '^' if p.startswith('^') else ''
+            name = p[len(negate):]
+            if name in _COMPATIBILITY_PROPERTIES:
+                p = f'{negate}posix{name}'
 
         return p, v
 
@@ -1374,11 +1378,11 @@ class _ReplaceParser(Generic[AnyStr]):
             else:
                 # Field
                 temp = []  # type: list[str]
-                if c in _LETTERS_UNDERSCORE:
-                    # Handle name
+                if c in _LETTERS_UNDERSCORE or _util.is_name_start(c, self.is_bytes):
+                    # Handle name (Re requires ASCII names in byte strings, though Python 3.11 only deprecates others)
                     temp.append(c)
                     c = self.format_next(i)
-                    while c in _WORD:
+                    while c in _WORD or _util.is_name_char(c, self.is_bytes):
                         temp.append(c)
                         c = self.format_next(i)
                 elif c in _DIGIT:
@@ -1713,11 +1717,12 @@ class _ReplaceParser(Generic[AnyStr]):
                     value.append(c)
                     c = next(i)
                 value.append(c)
-            elif c in _LETTERS_UNDERSCORE:
+            elif c in _LETTERS_UNDERSCORE or _util.is_name_start(c, self.is_bytes):
+                # Re requires ASCII names in byte strings, though Python 3.11 only deprecates others
                 value.append(c)
                 c = next(i)
                 while c != '>':
-                    if c not in _WORD:
+                    if c not in _WORD and not _util.is_name_char(c, self.is_bytes):
                         raise PatternError(f"Bad character in group name at {i.index - 1}!")
                     value.append(c)
                     c = next(i)
