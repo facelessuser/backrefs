@@ -3,7 +3,7 @@ icon: lucide/scroll-text
 ---
 # Changelog
 
-## Unreleased
+## 8.3.3
 
 -   **FIX**: `bre`: Fix inverse POSIX classes (`[[:^digit:]]`, `[[:^xdigit:]]`, `[[:^alnum:]]`, and `[[:^punct:]]`)
     using the Unicode standard form of the property instead of the POSIX compatibility form that `[[:digit:]]` and the
