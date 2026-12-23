@@ -1355,6 +1355,20 @@ class TestSearchTemplate(unittest.TestCase):
 
         self.assertEqual(len(bre.findall(r'\p{emoji}', '\U0001F600 test \U0001F600')), 2)
 
+    def test_format_center_odd(self):
+        """Test that centering matches format strings when the fill can't be split evenly."""
+
+        for text in ('', 'a', 'ab', 'abc'):
+            for width in range(8):
+                with self.subTest(text=text, width=width):
+                    expected = f'{text:*^{width}}'
+                    template = f'{{1:*^{width}}}'
+                    self.assertEqual(bre.subf('^(.*)$', template, text, count=1), expected)
+                    self.assertEqual(
+                        bre.subf(b'^(.*)$', template.encode('ascii'), text.encode('ascii'), count=1),
+                        expected.encode('ascii')
+                    )
+
     def test_numeric_value_fraction(self):
         """Test fractional and negative numeric values."""
 

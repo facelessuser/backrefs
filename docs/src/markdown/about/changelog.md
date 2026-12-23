@@ -5,6 +5,8 @@ icon: lucide/scroll-text
 
 ## Unreleased
 
+-   **FIX**: Fix centering in format replace templates (`{1:*^5}`) putting the odd fill character on the left for some
+    widths, where format strings put it on the right.
 -   **FIX**: `bre`: Fix the fractional values of the `Numeric_Value` property (`\p{nv=1/2}`) always raising a
     `PatternError`.
 -   **FIX**: `bre`: `\p{nv=-1/2}` now matches `U+0F33`, the only character with a negative numeric value. The sign is no
