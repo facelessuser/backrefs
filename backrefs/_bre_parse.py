@@ -234,7 +234,23 @@ class _SearchParser(Generic[AnyStr]):
         in_quotes = False
         current = []
         quoted = []  # type: list[str]
+        # Whether `current` ends in an escaped number, such as `\1`, and whether `\Q` or `\E` was removed after it.
+        number = False
+        split = False
         i = _util.StringIter(text)
+
+        def add_quoted() -> None:
+            """Add the quoted text."""
+
+            nonlocal number, split
+
+            if quoted:
+                value = _re.escape("".join(quoted))
+                if number and value[0] in _DIGIT:
+                    value = f'\\{ord(value[0]):03o}{value[1:]}'
+                current.append(value)
+                quoted.clear()
+                number = split = False
 
         for t in i:
             if not escaped and t == "\\":
@@ -242,28 +258,33 @@ class _SearchParser(Generic[AnyStr]):
             elif escaped:
                 escaped = False
                 if t == "E":
+                    split = True
                     if in_quotes:
-                        current.append(_re.escape("".join(quoted)))
-                        quoted = []
+                        add_quoted()
                         in_quotes = False
                 elif t == "Q" and not in_quotes:
+                    split = True
                     in_quotes = True
                 elif in_quotes:
                     quoted.extend(["\\", t])
                 else:
                     current.extend(["\\", t])
+                    number = t in _DIGIT
+                    split = False
             elif in_quotes:
                 quoted.extend(t)
             else:
-                current.append(t)
+                number = number and t in _DIGIT
+                # A digit after a removed `\Q` or `\E` must not become part of the number before it.
+                current.append(f'\\{ord(t):03o}' if number and split else t)
+                split = False
 
         if in_quotes and escaped:
             quoted.append("\\")
         elif escaped:
             current.append("\\")
 
-        if quoted:
-            current.append(_re.escape("".join(quoted)))
+        add_quoted()
 
         return "".join(current)
 

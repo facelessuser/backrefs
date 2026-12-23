@@ -3,6 +3,11 @@ icon: lucide/scroll-text
 ---
 # Changelog
 
+## Unreleased
+
+-   **FIX**: Fix a digit at the start of quoted text (`\1\Q1\E`) becoming part of the group reference or octal escape
+    before the quotes in search patterns.
+
 ## 8.3.3
 
 -   **FIX**: `bre`: Fix inverse POSIX classes (`[[:^digit:]]`, `[[:^xdigit:]]`, `[[:^alnum:]]`, and `[[:^punct:]]`)
