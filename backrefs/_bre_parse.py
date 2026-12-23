@@ -34,6 +34,7 @@ _STANDARD_ESCAPES = frozenset(('a', 'b', 'f', 'n', 'r', 't', 'v'))
 _CURLY_BRACKETS = frozenset(('{', '}'))
 _PROPERTY_STRIP = frozenset((' ', '-', '_'))
 _PROPERTY = _WORD | _DIGIT | _PROPERTY_STRIP | frozenset(('.', '&'))
+_PROPERTY_VALUE = _PROPERTY | frozenset(('/',))
 _SCOPED_FLAGS = frozenset(('a', 'i', 'L', 'm', 'u', 's', 'x'))
 _SCOPED_INV_FLAGS = frozenset(('i', 'm', 's', 'x'))
 _SCOPED_END = frozenset((':', ')'))
@@ -299,6 +300,7 @@ class _SearchParser(Generic[AnyStr]):
         index = i.index
         prop = []
         value = []
+        minus = False
         try:
             c = next(i)
             if not brackets and c.upper() in _ASCII_LETTERS:
@@ -334,10 +336,12 @@ class _SearchParser(Generic[AnyStr]):
                     # Get the property value
                     if not skip:
                         while c != end:
-                            if c not in _PROPERTY:
+                            if c not in _PROPERTY_VALUE:
                                 raise PatternError(f'Invalid Unicode property character at {i.index - 1}!')
                             if c not in _PROPERTY_STRIP:
                                 value.append(c)
+                            elif c == '-' and not value:
+                                minus = True
                             c = next(i)
                         if brackets and c == ':':
                             c = next(i)
@@ -354,6 +358,10 @@ class _SearchParser(Generic[AnyStr]):
 
         p = ''.join(prop).lower()
         v = ''.join(value).lower()
+
+        # `-` is ignored in property values, except when it is the sign of a number.
+        if minus and _uniprops.is_numeric_value(p.removeprefix('^')):
+            v = f'-{v}'
 
         # Ensure when using POSIX form, that any property considered a compatibility property uses the POSIX form.
         # POSIX form is not guaranteed to be different from standard form and sometimes is just an alias for standard.

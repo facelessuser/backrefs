@@ -1355,6 +1355,25 @@ class TestSearchTemplate(unittest.TestCase):
 
         self.assertEqual(len(bre.findall(r'\p{emoji}', '\U0001F600 test \U0001F600')), 2)
 
+    def test_numeric_value_fraction(self):
+        """Test fractional and negative numeric values."""
+
+        for pattern in (r'\p{nv=1/2}', r'\p{Numeric_Value: 1/2}', r'[\p{nv=1/2}]', r'[[:nv=1/2:]]', r'\p{IsNv=1/2}'):
+            with self.subTest(pattern=pattern):
+                self.assertEqual(bre.findall(pattern, '\u00bd\u00bc\u0f33\u0f2a12'), ['\u00bd', '\u0f2a'])
+
+        for pattern in (r'\p{nv=-1/2}', r'\p{nv= -1/2}', r'[[:nv=-1/2:]]'):
+            with self.subTest(pattern=pattern):
+                self.assertEqual(bre.findall(pattern, '\u00bd\u00bc\u0f33\u0f2a12'), ['\u0f33'])
+
+        self.assertEqual(bre.findall(r'\P{nv=1/2}', '\u00bd\u00bc\u0f33'), ['\u00bc', '\u0f33'])
+        self.assertEqual(bre.findall(r'\P{nv=-1/2}', '\u00bd\u00bc\u0f33'), ['\u00bd', '\u00bc'])
+
+        # `-` is still ignored in the values of other properties.
+        self.assertIsNotNone(bre.fullmatch(r'\p{sc=-Latin}', 'a'))
+        with self.assertRaises(ValueError):
+            bre.compile(r'\p{sc=1/2}')
+
 
 class TestReplaceTemplate(unittest.TestCase):
     """Test replace template."""
