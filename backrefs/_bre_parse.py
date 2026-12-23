@@ -31,6 +31,7 @@ _HEX = frozenset(('a', 'b', 'c', 'd', 'e', 'f', '0', '1', '2', '3', '4', '5', '6
 _LETTERS_UNDERSCORE = _ASCII_LETTERS | frozenset(('_',))
 _WORD = _LETTERS_UNDERSCORE | _DIGIT
 _STANDARD_ESCAPES = frozenset(('a', 'b', 'f', 'n', 'r', 't', 'v'))
+_WHITESPACE = frozenset((' ', '\t', '\n', '\r', '\v', '\f'))
 _CURLY_BRACKETS = frozenset(('{', '}'))
 _PROPERTY_STRIP = frozenset((' ', '-', '_'))
 _PROPERTY = _WORD | _DIGIT | _PROPERTY_STRIP | frozenset(('.', '&'))
@@ -199,6 +200,7 @@ class _SearchParser(Generic[AnyStr]):
     verbose: bool
     unicode: bool
     ignorecase: bool
+    leading: bool
     named_unicode: tuple[str, int]
     negated_members: list[str]
     ascii: bool  # noqa: A003
@@ -532,6 +534,8 @@ class _SearchParser(Generic[AnyStr]):
         if comments:
             return [comments]
 
+        leading = self.leading
+        self.leading = False
         verbose = self.verbose
         unicode_flag = self.unicode
         ignorecase = self.ignorecase
@@ -543,8 +547,9 @@ class _SearchParser(Generic[AnyStr]):
             t = flags
             self.flags(flags[2:-1], scoped=scoped)
             if not scoped:
-                if pos != 0:
+                if not leading:
                     raise PatternError(f'Global flags not at the start of the expression at position {pos}')
+                self.leading = True
                 return [flags]
 
         current = []
@@ -782,6 +787,9 @@ class _SearchParser(Generic[AnyStr]):
 
         current = []
 
+        if self.leading and t != "(" and not (self.verbose and (t == "#" or t in _WHITESPACE)):
+            self.leading = False
+
         if t == "\\":
             try:
                 t = next(i)
@@ -928,6 +936,8 @@ class _SearchParser(Generic[AnyStr]):
         self.verbose = bool(self.re_verbose)
         self.unicode = bool(self.re_unicode)
         self.ignorecase = bool(self.re_ignorecase)
+        # Re allows global flags after other global flags, comments, and whitespace that is ignored due to `VERBOSE`.
+        self.leading = True
         self.ascii = self.re_unicode is not None and not self.re_unicode
         if not self.unicode and not self.ascii:
             self.unicode = True

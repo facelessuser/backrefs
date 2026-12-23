@@ -1403,6 +1403,55 @@ class TestSearchTemplate(unittest.TestCase):
                 with self.assertRaises(PatternError):
                     bre.compile(pattern)
 
+    def test_leading_global_flags(self):
+        """Test global flags that follow only other global flags, comments, and ignored whitespace."""
+
+        for pattern, flags in (
+            (r'(?i)(?s)a.b', 0),
+            (r'(?#comment)(?i)(?s)a.b', 0),
+            (r'(?s)(?#comment)(?i)a.b', 0),
+            ('(?x) (?i)\n# comment\n(?s) a.b', 0),
+            (' # comment\n (?i)(?s)a.b', bre.X),
+            (r'\Q\E(?i)(?s)a.b', 0)
+        ):
+            with self.subTest(pattern=pattern):
+                self.assertIsNotNone(bre.fullmatch(pattern, 'A\nB', flags))
+                self.assertIsNotNone(bre.fullmatch(pattern.encode('ascii'), b'A\nB', flags))
+
+        # The flags also apply to the back references that follow.
+        self.assertIsNotNone(bre.fullmatch(r'(?a)(?i)\p{Lu}', 'a'))
+        self.assertIsNone(bre.fullmatch(r'(?i)(?a)\p{L}', '\u00e9'))
+
+    def test_duplicate_and_contrary_global_flags(self):
+        """Test that repeated global flags are fine, and that contrary ones are rejected as they are in Re."""
+
+        self.assertEqual(bre.findall(r'(?i)(?i)\p{Lu}', 'aA1'), ['a', 'A'])
+        self.assertEqual(bre.findall(r'(?a)(?a)\p{L}', 'a\u00e9'), ['a'])
+        self.assertEqual(bre.findall(r'(?x)(?i)(?x) \p{Lu} # \p{bad}', 'aA1'), ['a', 'A'])
+
+        for pattern, flags in ((r'(?a)(?u)\p{L}', 0), (r'(?u)(?a)\p{L}', 0), (r'(?u)\p{L}', bre.A)):
+            with self.subTest(pattern=pattern):
+                with self.assertRaises(ValueError):
+                    bre.compile(pattern, flags)
+
+    def test_late_global_flags(self):
+        """Test that global flags are still rejected after anything else."""
+
+        for pattern, flags in (
+            (r'a(?i)b', 0),
+            (r' (?i)b', 0),
+            (r'(?i)a(?s)b', 0),
+            (r'(?:(?i)b)', 0),
+            (r'(?:)(?i)b', 0),
+            (r'((?i)b)', 0),
+            (r'[a](?i)b', 0),
+            (r'\ (?i)b', bre.X),
+            (r'|(?i)b', bre.X)
+        ):
+            with self.subTest(pattern=pattern):
+                with self.assertRaises(bre.PatternError):
+                    bre.compile(pattern, flags)
+
 
 class TestReplaceTemplate(unittest.TestCase):
     """Test replace template."""
