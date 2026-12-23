@@ -5,6 +5,9 @@ icon: lucide/scroll-text
 
 ## Unreleased
 
+-   **FIX**: Fix a digit in a replace template becoming part of the group reference before it when only case back
+    references separate them (`\1\E1`, `\1\c1`, or `\1\L1\E`), which either replaced with the wrong group or raised an
+    error.
 -   **FIX**: Fix centering in format replace templates (`{1:*^5}`) putting the odd fill character on the left for some
     widths, where format strings put it on the right.
 -   **FIX**: `bre`: Fix the fractional values of the `Numeric_Value` property (`\p{nv=1/2}`) always raising a

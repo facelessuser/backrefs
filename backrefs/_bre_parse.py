@@ -1511,10 +1511,7 @@ class _ReplaceParser(Generic[AnyStr]):
             pass
 
         if len(self.result) > 1:
-            self.literal_slots.append("".join(self.result))
-            del self.result[:]
-            self.result.append("")
-            self.slot += 1
+            self.add_literal()
 
         return "".join(self.literal_slots)
 
@@ -1642,6 +1639,18 @@ class _ReplaceParser(Generic[AnyStr]):
 
         self.handle_group(field, tuple(text), True)
 
+    def add_literal(self) -> None:
+        """Add the literal text gathered since the last group."""
+
+        text = "".join(self.result)
+        if self.literal_slots and self.literal_slots[-1][-1:] in _DIGIT and text[:1] in _DIGIT:
+            # A digit that directly follows a numeric group reference (`\1\E1`) must not become part of it.
+            text = f'\\{ord(text[0]):03o}{text[1:]}'
+        self.literal_slots.append(text)
+        del self.result[:]
+        self.result.append("")
+        self.slot += 1
+
     def handle_group(
         self,
         text: str,
@@ -1651,15 +1660,8 @@ class _ReplaceParser(Generic[AnyStr]):
         """Handle groups."""
 
         if len(self.result) > 1:
-            self.literal_slots.append("".join(self.result))
-            if is_format:
-                self.literal_slots.extend(["\\g<", text, ">"])
-            else:
-                self.literal_slots.append(text)
-            del self.result[:]
-            self.result.append("")
-            self.slot += 1
-        elif is_format:
+            self.add_literal()
+        if is_format:
             self.literal_slots.extend(["\\g<", text, ">"])
         else:
             self.literal_slots.append(text)
