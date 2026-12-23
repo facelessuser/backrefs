@@ -3,6 +3,11 @@ icon: lucide/scroll-text
 ---
 # Changelog
 
+## Unreleased
+
+-   **FIX**: `bre`: Fix global flags raising a `PatternError` when they follow other global flags, comments, or
+    whitespace ignored due to `VERBOSE` at the start of a pattern (`(?i)(?s)a.b`), all of which Re accepts.
+
 ## 8.3.3
 
 -   **FIX**: `bre`: Fix inverse POSIX classes (`[[:^digit:]]`, `[[:^xdigit:]]`, `[[:^alnum:]]`, and `[[:^punct:]]`)
