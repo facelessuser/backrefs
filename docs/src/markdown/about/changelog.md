@@ -5,6 +5,11 @@ icon: lucide/scroll-text
 
 ## Unreleased
 
+-   **FIX**: `bre`: Fix the fractional values of the `Numeric_Value` property (`\p{nv=1/2}`) always raising a
+    `PatternError`.
+-   **FIX**: `bre`: `\p{nv=-1/2}` now matches `U+0F33`, the only character with a negative numeric value. The sign is no
+    longer ignored in `Numeric_Value`, so negative values that no character has (`\p{nv=-1}`), and misplaced signs
+    (`\p{nv=--1/2}`, `\p{nv=1/-2}`), are now an error.
 -   **FIX**: `bre`: Fix global flags raising a `PatternError` when they follow other global flags, comments, or
     whitespace ignored due to `VERBOSE` at the start of a pattern (`(?i)(?s)a.b`), all of which Re accepts.
 -   **FIX**: `bregex`: Fix global flags raising a `PatternError` when they follow other flags, comments, or whitespace
