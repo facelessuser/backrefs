@@ -145,8 +145,51 @@ class TestSearchTemplate(unittest.TestCase):
     def test_global_flags_not_at_start(self):
         """Test global flags not at the start."""
 
-        with pytest.raises(PatternError):
-            bregex.compile_search(r'(?V1)(?V0)')
+        for pattern, flags in (
+            (r'a(?V1)b', 0),
+            (r' (?V1)b', 0),
+            (r'(?i)a(?V1)b', 0),
+            (r'a(?i)(?V1)b', 0),
+            (r'(?:(?V1)b)', 0),
+            (r'(?:)(?V1)b', 0),
+            (r'[a](?b)b', 0),
+            (r'(?x)(?-x) (?V1)b', 0),
+            (r'\ (?V1)b', bregex.X)
+        ):
+            with self.subTest(pattern=pattern):
+                with pytest.raises(PatternError):
+                    bregex.compile_search(pattern, flags)
+
+    def test_leading_global_flags(self):
+        """Test global flags that follow only other flags, comments, and ignored whitespace."""
+
+        for pattern, flags in (
+            (r'(?i)(?V1)[a-z--b]', 0),
+            (r'(?V1)(?V1)(?i)[a-z--b]', 0),
+            (r'(?#comment)(?i)(?V1)[a-z--b]', 0),
+            ('(?x) (?i)\n# comment\n(?V1) [a-z--b]', 0),
+            ('# comment\n (?i)(?V1)[a-z--b]', bregex.X),
+            ('(?x)\xa0(?i)\x1f(?V1)[a-z--b]', 0),
+            (r'\Q\E(?i)(?V1)[a-z--b]', 0),
+            (r'(?i)(?V1:[a-z--b])', 0)
+        ):
+            with self.subTest(pattern=pattern):
+                self.assertEqual(bregex.findall(pattern, 'ABC', flags), ['A', 'C'])
+                self.assertEqual(bregex.findall(pattern.encode('latin-1'), b'ABC', flags), [b'A', b'C'])
+
+    def test_contrary_flags(self):
+        """Test that contrary flags are handled as they are in Regex."""
+
+        # Versions conflict, no matter the order.
+        for pattern, flags in ((r'(?V1)(?V0)a', 0), (r'(?V0)(?V1)a', 0), (r'(?V0)a', bregex.V1)):
+            with self.subTest(pattern=pattern):
+                with pytest.raises(ValueError):
+                    bregex.compile(pattern, flags)
+
+        # The last verbose flag wins, so `#` is either a literal or it starts a comment.
+        self.assertIsNotNone(bregex.fullmatch(r'(?x)(?-x)(?V1)#\R', '#\n'))
+        self.assertIsNotNone(bregex.fullmatch(r'(?-x)(?V1)#\R', '#\n', bregex.X))
+        self.assertIsNotNone(bregex.fullmatch('(?-x)(?x)(?V1)# \\R\n\\R', '\n'))
 
     def test_comments_v0(self):
         """Test comments v0."""
@@ -664,6 +707,20 @@ class TestSearchTemplate(unittest.TestCase):
         """Test new emoji properties."""
 
         self.assertEqual(len(bregex.findall(r'\p{emoji}', '\U0001F600 test \U0001F600')), 2)
+
+    def test_format_center_odd(self):
+        """Test that centering matches format strings when the fill can't be split evenly."""
+
+        for text in ('', 'a', 'ab', 'abc'):
+            for width in range(8):
+                with self.subTest(text=text, width=width):
+                    expected = f'{text:*^{width}}'
+                    template = f'{{1:*^{width}}}'
+                    self.assertEqual(bregex.subf('^(.*)$', template, text, count=1), expected)
+                    self.assertEqual(
+                        bregex.subf(b'^(.*)$', template.encode('ascii'), text.encode('ascii'), count=1),
+                        expected.encode('ascii')
+                    )
 
     def test_quoted_digit_after_number(self):
         """Test that a quoted digit does not become part of the group reference or octal escape before it."""

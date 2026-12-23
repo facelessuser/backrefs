@@ -508,6 +508,9 @@ def gen_enum(
                     continue
                 span = create_span([int(i, 16) for i in data[0].strip().split('..')], is_bytes=ascii_props)
                 name = format_name(data[field])
+                if obj_name == 'numeric_values' and data[field].strip().startswith('-'):
+                    # Keep the sign of negative values.
+                    name = '-' + name
                 if name not in obj:
                     obj[name] = []
 
