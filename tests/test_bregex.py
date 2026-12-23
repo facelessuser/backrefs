@@ -665,6 +665,27 @@ class TestSearchTemplate(unittest.TestCase):
 
         self.assertEqual(len(bregex.findall(r'\p{emoji}', '\U0001F600 test \U0001F600')), 2)
 
+    def test_replace_digit_after_group(self):
+        """Test that a digit after a numeric group is a literal when a case back reference separates them."""
+
+        for template, expected in (
+            (r'\1\E1', 'a1'),
+            (r'\1\c1', 'a1'),
+            (r'\1\l1\2', 'a1b'),
+            (r'\1\L1X\E', 'a1x'),
+            (r'\C\1\E23', 'A23'),
+            (r'\1\E\2\E9', 'ab9')
+        ):
+            with self.subTest(template=template):
+                self.assertEqual(bregex.sub('(a)(b)', template, 'ab'), expected)
+                self.assertEqual(
+                    bregex.sub(b'(a)(b)', template.encode('ascii'), b'ab'), expected.encode('ascii')
+                )
+
+        # Group 11 exists, but is not what is referenced.
+        self.assertEqual(bregex.sub('(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)', r'\C\1\E1', 'abcdefghijk'), 'A1')
+        self.assertEqual(bregex.sub('(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)(k)', r'\C\11\E1', 'abcdefghijk'), 'K1')
+
 
 class TestReplaceTemplate(unittest.TestCase):
     """Test replace template."""

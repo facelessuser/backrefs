@@ -3,6 +3,12 @@ icon: lucide/scroll-text
 ---
 # Changelog
 
+## Unreleased
+
+-   **FIX**: Fix a digit in a replace template becoming part of the group reference before it when only case back
+    references separate them (`\1\E1`, `\1\c1`, or `\1\L1\E`), which either replaced with the wrong group or raised an
+    error.
+
 ## 8.3.3
 
 -   **FIX**: `bre`: Fix inverse POSIX classes (`[[:^digit:]]`, `[[:^xdigit:]]`, `[[:^alnum:]]`, and `[[:^punct:]]`)
