@@ -230,6 +230,10 @@ class _SearchParser(Generic[AnyStr]):
     def process_quotes(self, text: str) -> str:
         """Process quotes."""
 
+        # Avoid walking the pattern if there is nothing to process.
+        if '\\Q' not in text and '\\E' not in text:
+            return text
+
         escaped = False
         in_quotes = False
         current = []
