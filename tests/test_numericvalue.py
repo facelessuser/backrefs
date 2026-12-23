@@ -12,7 +12,7 @@ class TestNumericValue(unittest.TestCase):
     def test_table_integrity(self):
         """Test that there is parity between Unicode and ASCII tables."""
 
-        re_key = re.compile(r'^\^?[a-z0-9./]+$')
+        re_key = re.compile(r'^\^?-?[a-z0-9./]+$')
 
         keys1 = set(numericvalue.unicode_numeric_values.keys())
         keys2 = set(numericvalue.ascii_numeric_values.keys())

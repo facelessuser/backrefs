@@ -78,6 +78,7 @@ class _SearchParser(Generic[AnyStr]):
 
     verbose: bool
     version: int
+    leading: bool
     is_bytes: bool
     search: AnyStr
     text: str
@@ -102,11 +103,31 @@ class _SearchParser(Generic[AnyStr]):
     def process_quotes(self, text: str) -> str:
         """Process quotes."""
 
+        # Avoid walking the pattern if there is nothing to process.
+        if '\\Q' not in text and '\\E' not in text:
+            return text
+
         escaped = False
         in_quotes = False
         current = []
         quoted = []  # type: list[str]
+        # Whether `current` ends in an escaped number, such as `\1`, and whether `\Q` or `\E` was removed after it.
+        number = False
+        split = False
         i = _util.StringIter(text)
+
+        def add_quoted() -> None:
+            """Add the quoted text."""
+
+            nonlocal number, split
+
+            if quoted:
+                value = _regex.escape("".join(quoted))
+                if number and value[0] in _DIGIT:
+                    value = f'\\{ord(value[0]):03o}{value[1:]}'
+                current.append(value)
+                quoted.clear()
+                number = split = False
 
         for t in i:
             if not escaped and t == "\\":
@@ -114,28 +135,33 @@ class _SearchParser(Generic[AnyStr]):
             elif escaped:
                 escaped = False
                 if t == "E":
+                    split = True
                     if in_quotes:
-                        current.append(_regex.escape("".join(quoted)))
-                        quoted = []
+                        add_quoted()
                         in_quotes = False
                 elif t == "Q" and not in_quotes:
+                    split = True
                     in_quotes = True
                 elif in_quotes:
                     quoted.extend(["\\", t])
                 else:
                     current.extend(["\\", t])
+                    number = t in _DIGIT
+                    split = False
             elif in_quotes:
                 quoted.extend(t)
             else:
-                current.append(t)
+                number = number and t in _DIGIT
+                # A digit after a removed `\Q` or `\E` must not become part of the number before it.
+                current.append(f'\\{ord(t):03o}' if number and split else t)
+                split = False
 
         if in_quotes and escaped:
             quoted.append("\\")
         elif escaped:
             current.append("\\")
 
-        if quoted:
-            current.append(_regex.escape("".join(quoted)))
+        add_quoted()
 
         return "".join(current)
 
@@ -225,7 +251,7 @@ class _SearchParser(Generic[AnyStr]):
         elif "V1" in enable and self.version == _regex.V0:
             self.version = _regex.V1
 
-    def get_flags(self, i: _util.StringIter) -> tuple[str | None, bool]:
+    def get_flags(self, i: _util.StringIter, leading: bool = False) -> tuple[str | None, bool]:
         """
         Get flags.
 
@@ -237,6 +263,8 @@ class _SearchParser(Generic[AnyStr]):
         Bregex only cares about capturing the "verbose" flag and the version flags. Version flags are always
         global and verbose flags will be scoped based on whether they are in a scoped group. The returned
         "scoped" parameter only refers to "verbose".
+
+        Global flags are only allowed if `leading`, when nothing that they could affect has been parsed yet.
         """
 
         index = i.index
@@ -277,7 +305,7 @@ class _SearchParser(Generic[AnyStr]):
             i.rewind(i.index - index)
             value = []
 
-        if global_flags and (index - 1) != 0:
+        if global_flags and not leading:
             raise PatternError(f'Global flags not at the start of the expression at position {index - 1}')
 
         return ''.join(value) if value else None, smells_scoped
@@ -290,16 +318,19 @@ class _SearchParser(Generic[AnyStr]):
         if comments:
             return [comments]
 
+        leading = self.leading
+        self.leading = False
         verbose = self.verbose
         pos = i.index - 1
 
         # (?flags:pattern) or (?flags)
         # "scoped" only refers to verbose
-        flags, scoped = self.get_flags(i)
+        flags, scoped = self.get_flags(i, leading)
         if flags and flags != '(?)':
             t = flags
             self.flags(flags[2:-1], scoped=scoped)
             if not scoped:
+                self.leading = leading
                 return [flags]
 
         current = []  # type: list[str]
@@ -495,6 +526,10 @@ class _SearchParser(Generic[AnyStr]):
 
         current = []
 
+        # When verbose, Regex ignores anything that Python considers whitespace, even in byte strings.
+        if self.leading and t != "(" and not (self.verbose and (t == "#" or t.isspace())):
+            self.leading = False
+
         if t == "\\":
             try:
                 t = next(i)
@@ -528,6 +563,8 @@ class _SearchParser(Generic[AnyStr]):
 
         self.verbose = bool(self.re_verbose)
         self.version = self.re_version if self.re_version else _regex.DEFAULT_VERSION
+        # Flags, comments, and whitespace that is ignored due to `VERBOSE` can precede global flags.
+        self.leading = True
         new_pattern = []
         self.text = self.process_quotes(search)
         i = _util.StringIter(self.text)
