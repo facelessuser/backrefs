@@ -8,7 +8,8 @@ icon: lucide/scroll-text
 -   **FIX**: `bre`: Fix the fractional values of the `Numeric_Value` property (`\p{nv=1/2}`) always raising a
     `PatternError`.
 -   **FIX**: `bre`: `\p{nv=-1/2}` now matches `U+0F33`, the only character with a negative numeric value. The sign is no
-    longer ignored in `Numeric_Value`, so negative values that no character has (`\p{nv=-1}`) are now an error.
+    longer ignored in `Numeric_Value`, so negative values that no character has (`\p{nv=-1}`), and misplaced signs
+    (`\p{nv=--1/2}`, `\p{nv=1/-2}`), are now an error.
 
 ## 8.3.3
 

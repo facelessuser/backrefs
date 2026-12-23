@@ -1371,8 +1371,37 @@ class TestSearchTemplate(unittest.TestCase):
 
         # `-` is still ignored in the values of other properties.
         self.assertIsNotNone(bre.fullmatch(r'\p{sc=-Latin}', 'a'))
+        self.assertIsNotNone(bre.fullmatch(r'\p{sc=--Latin}', 'a'))
         with self.assertRaises(ValueError):
             bre.compile(r'\p{sc=1/2}')
+
+    def test_numeric_value_sign(self):
+        """Test that only a single, leading sign is allowed in a numeric value."""
+
+        for value in ('--1/2', '- -1/2', '1/-2', '-1/-2', '1/ -2', '--1', '-1', '-0'):
+            for pattern in (fr'\p{{nv={value}}}', fr'\P{{nv={value}}}', f'[[:nv={value}:]]'):
+                with self.subTest(pattern=pattern):
+                    with self.assertRaises(ValueError):
+                        bre.compile(pattern)
+
+        # Not where a number starts, so not a sign.
+        self.assertEqual(bre.findall(r'\p{nv=1-}', '1\u00bd\u0f33'), ['1'])
+        self.assertEqual(bre.findall(r'\p{nv=1-/2}', '1\u00bd\u0f33'), ['\u00bd'])
+
+    def test_numeric_value_nan_sign(self):
+        """Test that `-` is ignored in `NaN` as it isn't a number."""
+
+        for pattern in (r'\p{nv=NaN}', r'\p{nv=-NaN}', r'[[:nv=-NaN:]]'):
+            with self.subTest(pattern=pattern):
+                self.assertEqual(bre.findall(pattern, 'a1\u0f33'), ['a'])
+
+    def test_property_value_only_ignored(self):
+        """Test that a value of only ignored characters is an error."""
+
+        for pattern in (r'\p{nv=-}', r'\p{nv=--}', r'\p{sc=-}', r'\p{alpha=- _}'):
+            with self.subTest(pattern=pattern):
+                with self.assertRaises(PatternError):
+                    bre.compile(pattern)
 
 
 class TestReplaceTemplate(unittest.TestCase):

@@ -300,7 +300,6 @@ class _SearchParser(Generic[AnyStr]):
         index = i.index
         prop = []
         value = []
-        minus = False
         try:
             c = next(i)
             if not brackets and c.upper() in _ASCII_LETTERS:
@@ -340,14 +339,16 @@ class _SearchParser(Generic[AnyStr]):
                                 raise PatternError(f'Invalid Unicode property character at {i.index - 1}!')
                             if c not in _PROPERTY_STRIP:
                                 value.append(c)
-                            elif c == '-' and not value:
-                                minus = True
+                            elif c == '-' and (not value or value[-1] in ('-', '/')):
+                                # Where a number can start, `-` may be a sign.
+                                value.append(c)
                             c = next(i)
                         if brackets and c == ':':
                             c = next(i)
                             if c != ']':
                                 raise PatternError(f'Invalid Unicode property character at {i.index - 1}!')
-                        if not value:
+                        if not value or value[-1] == '-':
+                            # There is no value, or only a sign with no number after it.
                             raise PatternError('Invalid Unicode property!')
 
         except StopIteration as e:
@@ -359,9 +360,9 @@ class _SearchParser(Generic[AnyStr]):
         p = ''.join(prop).lower()
         v = ''.join(value).lower()
 
-        # `-` is ignored in property values, except when it is the sign of a number.
-        if minus and _uniprops.is_numeric_value(p.removeprefix('^')):
-            v = f'-{v}'
+        # `-` is ignored in property values, except when it is the sign of a number. `NaN` is not a number.
+        if '-' in v and (v.lstrip('-') == 'nan' or not _uniprops.is_numeric_value(p.removeprefix('^'))):
+            v = v.replace('-', '')
 
         # Ensure when using POSIX form, that any property considered a compatibility property uses the POSIX form.
         # POSIX form is not guaranteed to be different from standard form and sometimes is just an alias for standard.
