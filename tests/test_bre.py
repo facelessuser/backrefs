@@ -1374,6 +1374,18 @@ class TestSearchTemplate(unittest.TestCase):
         self.assertIsNotNone(bre.fullmatch(r'(?a)(?i)\p{Lu}', 'a'))
         self.assertIsNone(bre.fullmatch(r'(?i)(?a)\p{L}', '\u00e9'))
 
+    def test_duplicate_and_contrary_global_flags(self):
+        """Test that repeated global flags are fine, and that contrary ones are rejected as they are in Re."""
+
+        self.assertEqual(bre.findall(r'(?i)(?i)\p{Lu}', 'aA1'), ['a', 'A'])
+        self.assertEqual(bre.findall(r'(?a)(?a)\p{L}', 'a\u00e9'), ['a'])
+        self.assertEqual(bre.findall(r'(?x)(?i)(?x) \p{Lu} # \p{bad}', 'aA1'), ['a', 'A'])
+
+        for pattern, flags in ((r'(?a)(?u)\p{L}', 0), (r'(?u)(?a)\p{L}', 0), (r'(?u)\p{L}', bre.A)):
+            with self.subTest(pattern=pattern):
+                with self.assertRaises(ValueError):
+                    bre.compile(pattern, flags)
+
     def test_late_global_flags(self):
         """Test that global flags are still rejected after anything else."""
 

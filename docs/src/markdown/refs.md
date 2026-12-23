@@ -44,8 +44,8 @@ Back\ References      | Description
 >
 > Backrefs handles flags exactly like Regex except for one thing: flags that are considered global only (`b`, `e`, `p`,
 > `r`, `V0`, `V1`) must be declared at the start of the pattern in order for Backrefs to avoid reparsing the pattern on
-> every global flag definition that it must be aware of. Global flags not at the beginning of a pattern will cause a
-> `SyntaxError` to be raised.
+> every global flag definition that it must be aware of. Only other flags, comments, and whitespace that is ignored due
+> to `VERBOSE` can come before them. Global flags anywhere else will cause a `PatternError` to be raised.
 
 Back\ References | Description
 ---------------- | -----------

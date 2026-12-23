@@ -778,7 +778,7 @@ class _SearchParser(Generic[AnyStr]):
 
         current = []
 
-        if t != "(" and not (self.verbose and (t == "#" or t in _WHITESPACE)):
+        if self.leading and t != "(" and not (self.verbose and (t == "#" or t in _WHITESPACE)):
             self.leading = False
 
         if t == "\\":
