@@ -17,6 +17,8 @@ icon: lucide/scroll-text
 -   **FIX**: `bregex`: Fix global flags raising a `PatternError` when they follow other flags, comments, or whitespace
     ignored due to `VERBOSE` at the start of a pattern (`(?i)(?V1)[a-z--b]`). Conflicting versions (`(?V1)(?V0)`) now
     raise the `ValueError` that Regex raises.
+-   **FIX**: Fix a digit at the start of quoted text (`\1\Q1\E`) becoming part of the group reference or octal escape
+    before the quotes in search patterns.
 
 ## 8.3.3
 

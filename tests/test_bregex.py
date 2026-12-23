@@ -722,6 +722,37 @@ class TestSearchTemplate(unittest.TestCase):
                         expected.encode('ascii')
                     )
 
+    def test_trailing_backslash_after_quotes(self):
+        """Test that a lone backslash at the end of a pattern is not lost when processing quotes."""
+
+        for pattern in ('\\Qa\\E\\', b'\\Qa\\E\\'):
+            with self.subTest(pattern=pattern):
+                with self.assertRaises(regex.error):
+                    bregex.compile(pattern)
+
+    def test_quoted_digit_after_number(self):
+        """Test that a quoted digit does not become part of the group reference or octal escape before it."""
+
+        for pattern, text in (
+            (r'(a)\1\Q1\E', 'aa1'),
+            (r'(a)\1\Q1.5\E+', 'aa1.55'),
+            (r'(a)\1\Q23', 'aa23'),
+            (r'(a)\1\Q\E1', 'aa1'),
+            (r'(a)\1\E1{2}', 'aa11'),
+            (r'(a)\1\Qb\E1', 'aab1'),
+            (r'(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\10\Q1\E', 'abcdefghijj1'),
+            (r'\0\Q1\E', '\x001'),
+            (r'[\1\Q1\E]{2}', '\x011')
+        ):
+            with self.subTest(pattern=pattern):
+                self.assertIsNotNone(bregex.fullmatch(pattern, text))
+                self.assertIsNotNone(bregex.fullmatch(pattern.encode('ascii'), text.encode('ascii')))
+
+        # An escaped backslash does not start a number.
+        self.assertIsNotNone(bregex.fullmatch(r'\\1\Q1\E', r'\11'))
+        # Without quotes, all the digits are part of the reference.
+        self.assertIsNotNone(bregex.fullmatch(r'(a)(b)(c)(d)(e)(f)(g)(h)(i)(j)\10', 'abcdefghijj'))
+
 
 class TestReplaceTemplate(unittest.TestCase):
     """Test replace template."""
