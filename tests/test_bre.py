@@ -1466,6 +1466,14 @@ class TestSearchTemplate(unittest.TestCase):
                 with self.assertRaises(bre.PatternError):
                     bre.compile(pattern, flags)
 
+    def test_trailing_backslash_after_quotes(self):
+        """Test that a lone backslash at the end of a pattern is not lost when processing quotes."""
+
+        for pattern in ('\\Qa\\E\\', b'\\Qa\\E\\'):
+            with self.subTest(pattern=pattern):
+                with self.assertRaises(re.error):
+                    bre.compile(pattern)
+
     def test_quoted_digit_after_number(self):
         """Test that a quoted digit does not become part of the group reference or octal escape before it."""
 
