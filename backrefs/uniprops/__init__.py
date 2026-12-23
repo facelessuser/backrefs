@@ -629,6 +629,13 @@ def _is_property_name(name: str) -> bool:
     return _is_binary(name) or alias.unicode_alias['_'].get(name, name) in _ENUMERATED_PROPERTIES
 
 
+def is_numeric_value(name: str) -> bool:
+    """Check if a normalized property name is a name of the `Numeric_Value` property."""
+
+    name = _strip_is(name, _is_property_name)
+    return alias.unicode_alias['_'].get(name, name) == 'numericvalue'
+
+
 def get_unicode_property(prop: str, value: str | None = None, mode: int = MODE_UNICODE) -> str:
     """Retrieve the Unicode category from the table."""
 
