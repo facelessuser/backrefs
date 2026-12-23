@@ -156,7 +156,10 @@ def format_captures(
 
             spec_type = value[1]
             if spec_type == '^':
-                capture = capture.center(value[2], value[0])
+                # `center` puts the odd fill character on the left for some widths, but format strings always put it
+                # on the right.
+                capture = capture.rjust((value[2] + len(capture)) // 2, value[0])
+                capture = capture.ljust(value[2], value[0])
             elif spec_type == ">":
                 capture = capture.rjust(value[2], value[0])
             else:

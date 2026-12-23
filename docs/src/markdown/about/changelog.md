@@ -3,6 +3,11 @@ icon: lucide/scroll-text
 ---
 # Changelog
 
+## Unreleased
+
+-   **FIX**: Fix centering in format replace templates (`{1:*^5}`) putting the odd fill character on the left for some
+    widths, where format strings put it on the right.
+
 ## 8.3.3
 
 -   **FIX**: `bre`: Fix inverse POSIX classes (`[[:^digit:]]`, `[[:^xdigit:]]`, `[[:^alnum:]]`, and `[[:^punct:]]`)
