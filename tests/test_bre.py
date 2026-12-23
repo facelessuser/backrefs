@@ -1369,6 +1369,103 @@ class TestSearchTemplate(unittest.TestCase):
                         expected.encode('ascii')
                     )
 
+    def test_numeric_value_fraction(self):
+        """Test fractional and negative numeric values."""
+
+        for pattern in (r'\p{nv=1/2}', r'\p{Numeric_Value: 1/2}', r'[\p{nv=1/2}]', r'[[:nv=1/2:]]', r'\p{IsNv=1/2}'):
+            with self.subTest(pattern=pattern):
+                self.assertEqual(bre.findall(pattern, '\u00bd\u00bc\u0f33\u0f2a12'), ['\u00bd', '\u0f2a'])
+
+        for pattern in (r'\p{nv=-1/2}', r'\p{nv= -1/2}', r'[[:nv=-1/2:]]'):
+            with self.subTest(pattern=pattern):
+                self.assertEqual(bre.findall(pattern, '\u00bd\u00bc\u0f33\u0f2a12'), ['\u0f33'])
+
+        self.assertEqual(bre.findall(r'\P{nv=1/2}', '\u00bd\u00bc\u0f33'), ['\u00bc', '\u0f33'])
+        self.assertEqual(bre.findall(r'\P{nv=-1/2}', '\u00bd\u00bc\u0f33'), ['\u00bd', '\u00bc'])
+
+        # `-` is still ignored in the values of other properties.
+        self.assertIsNotNone(bre.fullmatch(r'\p{sc=-Latin}', 'a'))
+        self.assertIsNotNone(bre.fullmatch(r'\p{sc=--Latin}', 'a'))
+        with self.assertRaises(ValueError):
+            bre.compile(r'\p{sc=1/2}')
+
+    def test_numeric_value_sign(self):
+        """Test that only a single, leading sign is allowed in a numeric value."""
+
+        for value in ('--1/2', '- -1/2', '1/-2', '-1/-2', '1/ -2', '--1', '-1', '-0'):
+            for pattern in (fr'\p{{nv={value}}}', fr'\P{{nv={value}}}', f'[[:nv={value}:]]'):
+                with self.subTest(pattern=pattern):
+                    with self.assertRaises(ValueError):
+                        bre.compile(pattern)
+
+        # Not where a number starts, so not a sign.
+        self.assertEqual(bre.findall(r'\p{nv=1-}', '1\u00bd\u0f33'), ['1'])
+        self.assertEqual(bre.findall(r'\p{nv=1-/2}', '1\u00bd\u0f33'), ['\u00bd'])
+
+    def test_numeric_value_nan_sign(self):
+        """Test that `-` is ignored in `NaN` as it isn't a number."""
+
+        for pattern in (r'\p{nv=NaN}', r'\p{nv=-NaN}', r'[[:nv=-NaN:]]'):
+            with self.subTest(pattern=pattern):
+                self.assertEqual(bre.findall(pattern, 'a1\u0f33'), ['a'])
+
+    def test_property_value_only_ignored(self):
+        """Test that a value of only ignored characters is an error."""
+
+        for pattern in (r'\p{nv=-}', r'\p{nv=--}', r'\p{sc=-}', r'\p{alpha=- _}'):
+            with self.subTest(pattern=pattern):
+                with self.assertRaises(PatternError):
+                    bre.compile(pattern)
+
+    def test_leading_global_flags(self):
+        """Test global flags that follow only other global flags, comments, and ignored whitespace."""
+
+        for pattern, flags in (
+            (r'(?i)(?s)a.b', 0),
+            (r'(?#comment)(?i)(?s)a.b', 0),
+            (r'(?s)(?#comment)(?i)a.b', 0),
+            ('(?x) (?i)\n# comment\n(?s) a.b', 0),
+            (' # comment\n (?i)(?s)a.b', bre.X),
+            (r'\Q\E(?i)(?s)a.b', 0)
+        ):
+            with self.subTest(pattern=pattern):
+                self.assertIsNotNone(bre.fullmatch(pattern, 'A\nB', flags))
+                self.assertIsNotNone(bre.fullmatch(pattern.encode('ascii'), b'A\nB', flags))
+
+        # The flags also apply to the back references that follow.
+        self.assertIsNotNone(bre.fullmatch(r'(?a)(?i)\p{Lu}', 'a'))
+        self.assertIsNone(bre.fullmatch(r'(?i)(?a)\p{L}', '\u00e9'))
+
+    def test_duplicate_and_contrary_global_flags(self):
+        """Test that repeated global flags are fine, and that contrary ones are rejected as they are in Re."""
+
+        self.assertEqual(bre.findall(r'(?i)(?i)\p{Lu}', 'aA1'), ['a', 'A'])
+        self.assertEqual(bre.findall(r'(?a)(?a)\p{L}', 'a\u00e9'), ['a'])
+        self.assertEqual(bre.findall(r'(?x)(?i)(?x) \p{Lu} # \p{bad}', 'aA1'), ['a', 'A'])
+
+        for pattern, flags in ((r'(?a)(?u)\p{L}', 0), (r'(?u)(?a)\p{L}', 0), (r'(?u)\p{L}', bre.A)):
+            with self.subTest(pattern=pattern):
+                with self.assertRaises(ValueError):
+                    bre.compile(pattern, flags)
+
+    def test_late_global_flags(self):
+        """Test that global flags are still rejected after anything else."""
+
+        for pattern, flags in (
+            (r'a(?i)b', 0),
+            (r' (?i)b', 0),
+            (r'(?i)a(?s)b', 0),
+            (r'(?:(?i)b)', 0),
+            (r'(?:)(?i)b', 0),
+            (r'((?i)b)', 0),
+            (r'[a](?i)b', 0),
+            (r'\ (?i)b', bre.X),
+            (r'|(?i)b', bre.X)
+        ):
+            with self.subTest(pattern=pattern):
+                with self.assertRaises(bre.PatternError):
+                    bre.compile(pattern, flags)
+
 
 class TestReplaceTemplate(unittest.TestCase):
     """Test replace template."""

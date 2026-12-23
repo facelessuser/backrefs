@@ -7,6 +7,16 @@ icon: lucide/scroll-text
 
 -   **FIX**: Fix centering in format replace templates (`{1:*^5}`) putting the odd fill character on the left for some
     widths, where format strings put it on the right.
+-   **FIX**: `bre`: Fix the fractional values of the `Numeric_Value` property (`\p{nv=1/2}`) always raising a
+    `PatternError`.
+-   **FIX**: `bre`: `\p{nv=-1/2}` now matches `U+0F33`, the only character with a negative numeric value. The sign is no
+    longer ignored in `Numeric_Value`, so negative values that no character has (`\p{nv=-1}`), and misplaced signs
+    (`\p{nv=--1/2}`, `\p{nv=1/-2}`), are now an error.
+-   **FIX**: `bre`: Fix global flags raising a `PatternError` when they follow other global flags, comments, or
+    whitespace ignored due to `VERBOSE` at the start of a pattern (`(?i)(?s)a.b`), all of which Re accepts.
+-   **FIX**: `bregex`: Fix global flags raising a `PatternError` when they follow other flags, comments, or whitespace
+    ignored due to `VERBOSE` at the start of a pattern (`(?i)(?V1)[a-z--b]`). Conflicting versions (`(?V1)(?V0)`) now
+    raise the `ValueError` that Regex raises.
 
 ## 8.3.3
 

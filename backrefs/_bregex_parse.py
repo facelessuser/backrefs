@@ -78,6 +78,7 @@ class _SearchParser(Generic[AnyStr]):
 
     verbose: bool
     version: int
+    leading: bool
     is_bytes: bool
     search: AnyStr
     text: str
@@ -225,7 +226,7 @@ class _SearchParser(Generic[AnyStr]):
         elif "V1" in enable and self.version == _regex.V0:
             self.version = _regex.V1
 
-    def get_flags(self, i: _util.StringIter) -> tuple[str | None, bool]:
+    def get_flags(self, i: _util.StringIter, leading: bool = False) -> tuple[str | None, bool]:
         """
         Get flags.
 
@@ -237,6 +238,8 @@ class _SearchParser(Generic[AnyStr]):
         Bregex only cares about capturing the "verbose" flag and the version flags. Version flags are always
         global and verbose flags will be scoped based on whether they are in a scoped group. The returned
         "scoped" parameter only refers to "verbose".
+
+        Global flags are only allowed if `leading`, when nothing that they could affect has been parsed yet.
         """
 
         index = i.index
@@ -277,7 +280,7 @@ class _SearchParser(Generic[AnyStr]):
             i.rewind(i.index - index)
             value = []
 
-        if global_flags and (index - 1) != 0:
+        if global_flags and not leading:
             raise PatternError(f'Global flags not at the start of the expression at position {index - 1}')
 
         return ''.join(value) if value else None, smells_scoped
@@ -290,16 +293,19 @@ class _SearchParser(Generic[AnyStr]):
         if comments:
             return [comments]
 
+        leading = self.leading
+        self.leading = False
         verbose = self.verbose
         pos = i.index - 1
 
         # (?flags:pattern) or (?flags)
         # "scoped" only refers to verbose
-        flags, scoped = self.get_flags(i)
+        flags, scoped = self.get_flags(i, leading)
         if flags and flags != '(?)':
             t = flags
             self.flags(flags[2:-1], scoped=scoped)
             if not scoped:
+                self.leading = leading
                 return [flags]
 
         current = []  # type: list[str]
@@ -495,6 +501,10 @@ class _SearchParser(Generic[AnyStr]):
 
         current = []
 
+        # When verbose, Regex ignores anything that Python considers whitespace, even in byte strings.
+        if self.leading and t != "(" and not (self.verbose and (t == "#" or t.isspace())):
+            self.leading = False
+
         if t == "\\":
             try:
                 t = next(i)
@@ -528,6 +538,8 @@ class _SearchParser(Generic[AnyStr]):
 
         self.verbose = bool(self.re_verbose)
         self.version = self.re_version if self.re_version else _regex.DEFAULT_VERSION
+        # Flags, comments, and whitespace that is ignored due to `VERBOSE` can precede global flags.
+        self.leading = True
         new_pattern = []
         self.text = self.process_quotes(search)
         i = _util.StringIter(self.text)

@@ -31,9 +31,11 @@ _HEX = frozenset(('a', 'b', 'c', 'd', 'e', 'f', '0', '1', '2', '3', '4', '5', '6
 _LETTERS_UNDERSCORE = _ASCII_LETTERS | frozenset(('_',))
 _WORD = _LETTERS_UNDERSCORE | _DIGIT
 _STANDARD_ESCAPES = frozenset(('a', 'b', 'f', 'n', 'r', 't', 'v'))
+_WHITESPACE = frozenset((' ', '\t', '\n', '\r', '\v', '\f'))
 _CURLY_BRACKETS = frozenset(('{', '}'))
 _PROPERTY_STRIP = frozenset((' ', '-', '_'))
 _PROPERTY = _WORD | _DIGIT | _PROPERTY_STRIP | frozenset(('.', '&'))
+_PROPERTY_VALUE = _PROPERTY | frozenset(('/',))
 _SCOPED_FLAGS = frozenset(('a', 'i', 'L', 'm', 'u', 's', 'x'))
 _SCOPED_INV_FLAGS = frozenset(('i', 'm', 's', 'x'))
 _SCOPED_END = frozenset((':', ')'))
@@ -198,6 +200,7 @@ class _SearchParser(Generic[AnyStr]):
     verbose: bool
     unicode: bool
     ignorecase: bool
+    leading: bool
     named_unicode: tuple[str, int]
     negated_members: list[str]
     ascii: bool  # noqa: A003
@@ -334,16 +337,20 @@ class _SearchParser(Generic[AnyStr]):
                     # Get the property value
                     if not skip:
                         while c != end:
-                            if c not in _PROPERTY:
+                            if c not in _PROPERTY_VALUE:
                                 raise PatternError(f'Invalid Unicode property character at {i.index - 1}!')
                             if c not in _PROPERTY_STRIP:
+                                value.append(c)
+                            elif c == '-' and (not value or value[-1] in ('-', '/')):
+                                # Where a number can start, `-` may be a sign.
                                 value.append(c)
                             c = next(i)
                         if brackets and c == ':':
                             c = next(i)
                             if c != ']':
                                 raise PatternError(f'Invalid Unicode property character at {i.index - 1}!')
-                        if not value:
+                        if not value or value[-1] == '-':
+                            # There is no value, or only a sign with no number after it.
                             raise PatternError('Invalid Unicode property!')
 
         except StopIteration as e:
@@ -354,6 +361,10 @@ class _SearchParser(Generic[AnyStr]):
 
         p = ''.join(prop).lower()
         v = ''.join(value).lower()
+
+        # `-` is ignored in property values, except when it is the sign of a number. `NaN` is not a number.
+        if '-' in v and (v.lstrip('-') == 'nan' or not _uniprops.is_numeric_value(p.removeprefix('^'))):
+            v = v.replace('-', '')
 
         # Ensure when using POSIX form, that any property considered a compatibility property uses the POSIX form.
         # POSIX form is not guaranteed to be different from standard form and sometimes is just an alias for standard.
@@ -523,6 +534,8 @@ class _SearchParser(Generic[AnyStr]):
         if comments:
             return [comments]
 
+        leading = self.leading
+        self.leading = False
         verbose = self.verbose
         unicode_flag = self.unicode
         ignorecase = self.ignorecase
@@ -534,8 +547,9 @@ class _SearchParser(Generic[AnyStr]):
             t = flags
             self.flags(flags[2:-1], scoped=scoped)
             if not scoped:
-                if pos != 0:
+                if not leading:
                     raise PatternError(f'Global flags not at the start of the expression at position {pos}')
+                self.leading = True
                 return [flags]
 
         current = []
@@ -773,6 +787,9 @@ class _SearchParser(Generic[AnyStr]):
 
         current = []
 
+        if self.leading and t != "(" and not (self.verbose and (t == "#" or t in _WHITESPACE)):
+            self.leading = False
+
         if t == "\\":
             try:
                 t = next(i)
@@ -919,6 +936,8 @@ class _SearchParser(Generic[AnyStr]):
         self.verbose = bool(self.re_verbose)
         self.unicode = bool(self.re_unicode)
         self.ignorecase = bool(self.re_ignorecase)
+        # Re allows global flags after other global flags, comments, and whitespace that is ignored due to `VERBOSE`.
+        self.leading = True
         self.ascii = self.re_unicode is not None and not self.re_unicode
         if not self.unicode and not self.ascii:
             self.unicode = True
